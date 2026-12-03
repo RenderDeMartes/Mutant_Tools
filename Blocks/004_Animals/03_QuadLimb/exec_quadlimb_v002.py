@@ -584,6 +584,113 @@ def build_lean_paths(limb, data):
                              auto_grp + '.offsetParentMatrix', f=True)
 
 
+def stable_pole(limb, name, pv_ctrl, top_node, foot_node, rig_space, poles):
+    """Drive the pole locators so the knee does not flip when the pole vector controller follows the foot.
+
+    The pole controller sits on the far side of the leg from the knee, so a locator carried rigidly by it swings
+    across the leg as soon as the foot space tilts it. Here every pole is built from the hip -> foot line and only
+    the sideways axis of the controller: the knee side comes from cross(line, sideways), the controller moving
+    sideways turns the knee as before and turning the foot turns the knee with it. Foot pitch leaves the sideways
+    axis alone, so it cannot move the pole to the wrong side.
+
+    poles is a list of (pole locator, node at the end of its IK line). Each locator keeps its rest knee plane.
+    Everything is read in rig_space, which is mirrored with the right leg, and in leg lengths, so it follows the
+    rig scale."""
+    def position(node):
+        matrix = limb._world(node)
+        return om.MVector(matrix[12], matrix[13], matrix[14])
+
+    hip_rest, foot_rest, pv_rest = position(top_node), position(foot_node), position(pv_ctrl)
+    line_rest = foot_rest - hip_rest
+    length_rest = line_rest.length()
+    aim_rest = line_rest.normal()
+
+    rests = []
+    for pole, end in poles:
+        end_line = position(end) - hip_rest
+        offset = position(pole) - hip_rest
+        direction = end_line.normal()
+        side = offset - direction * (offset * direction)
+        rests.append((pole, end_line, side))
+
+    # sideways axis of the leg: normal of the knee plane, square to the hip -> foot line
+    first_line, first_side = rests[0][1], rests[0][2]
+    normal = first_side ^ first_line
+    normal = normal - aim_rest * (normal * aim_rest)
+    if normal.length() < 1e-6 or any(side.length() < 1e-4 for _, _, side in rests):
+        return False
+    lateral_rest = normal.normal()
+    depth_rest = aim_rest ^ lateral_rest
+    lateral_local = lateral_rest * limb._world(pv_ctrl).inverse()
+
+    def in_rig(tag, node):
+        matrix = limb._mult_matrix('{}_{}_MultMatrix'.format(name, tag),
+                                   [node + '.worldMatrix[0]', rig_space + '.worldInverseMatrix[0]'])
+        decompose = cmds.createNode('decomposeMatrix', n='{}_{}_DecomposeMatrix'.format(name, tag))
+        cmds.connectAttr(matrix, decompose + '.inputMatrix')
+        return matrix, decompose + '.outputTranslate'
+
+    def vector_product(tag, operation, a, b=None, normalize=True):
+        node = cmds.createNode('vectorProduct', n='{}_{}_VectorProduct'.format(name, tag))
+        cmds.setAttr(node + '.operation', operation)
+        cmds.setAttr(node + '.normalizeOutput', normalize)
+        cmds.connectAttr(a, node + '.input1')
+        if b:
+            cmds.connectAttr(b, node + '.input2')
+        return node
+
+    _, hip = in_rig('Hip', top_node)
+    _, foot = in_rig('Foot', foot_node)
+    pv_matrix, pv = in_rig('Pole', pv_ctrl)
+
+    line = limb._vector_op(name + '_Line_PlusMinusAverage', foot, hip, 2)
+    distance = cmds.createNode('distanceBetween', n=name + '_DistanceBetween')
+    cmds.connectAttr(hip, distance + '.point1')
+    cmds.connectAttr(foot, distance + '.point2')
+    length = distance + '.distance'
+    aim = vector_product('Aim', 0, line) + '.output'
+
+    side_axis = cmds.createNode('vectorProduct', n=name + '_SideAxis_VectorProduct')
+    cmds.setAttr(side_axis + '.operation', 3)
+    cmds.setAttr(side_axis + '.input1', *lateral_local)
+    cmds.connectAttr(pv_matrix, side_axis + '.matrix')
+    depth = vector_product('Depth', 2, aim, side_axis + '.output') + '.output'
+    lateral = vector_product('Lateral', 2, depth, aim) + '.output'
+
+    pv_line = limb._vector_op(name + '_PoleLine_PlusMinusAverage', pv, hip, 2)
+    pv_side = vector_product('PoleSide', 1, pv_line, lateral, normalize=False) + '.outputX'
+    pv_side_rest = ((pv_rest - hip_rest) * lateral_rest) / length_rest
+
+    for num, (pole, end_line, side) in enumerate(rests):
+        tag = '{}_{}'.format(name, num)
+        # same knee plane, one leg length away from the IK line (the controller moves turn the knee as before)
+        gain = length_rest / side.length()
+        target = side * gain + end_line * 0.5
+        along = (target * aim_rest) / length_rest
+        across = (target * lateral_rest) / length_rest
+        behind = (target * depth_rest) / length_rest
+
+        sideways = limb._add(tag + '_Side_AddDoubleLinear',
+                             limb._mult(tag + '_SideRest_MultDoubleLinear', length, across - gain * pv_side_rest),
+                             limb._mult(tag + '_SideCtrl_MultDoubleLinear', pv_side, gain))
+        total = cmds.createNode('plusMinusAverage', n=tag + '_Position_PlusMinusAverage')
+        parts = [hip,
+                 limb._vector_scale(tag + '_Along_MultiplyDivide', aim,
+                                    limb._mult(tag + '_Along_MultDoubleLinear', length, along)),
+                 limb._vector_scale(tag + '_Behind_MultiplyDivide', depth,
+                                    limb._mult(tag + '_Behind_MultDoubleLinear', length, behind)),
+                 limb._vector_scale(tag + '_Sideways_MultiplyDivide', lateral, sideways)]
+        for index, plug in enumerate(parts):
+            cmds.connectAttr(plug, '{}.input3D[{}]'.format(total, index))
+
+        to_local = limb._mult_matrix(tag + '_Local_MultMatrix', [
+            rig_space + '.worldMatrix[0]', cmds.listRelatives(pole, p=True, f=True)[0] + '.worldInverseMatrix[0]'])
+        local = vector_product('{}_Local'.format(num), 4, total + '.output3D', normalize=False)
+        cmds.connectAttr(to_local, local + '.matrix')
+        cmds.connectAttr(local + '.output', pole + '.translate')
+    return True
+
+
 def build_quadlimb_block():
 
     nc, curve_data, setup = mt.import_configs()
@@ -609,6 +716,12 @@ def build_quadlimb_block():
     new_guide = mt.duplicate_and_remove_guides(guide)
     print(new_guide)
     to_build = [new_guide]
+
+    # compatible with older versions without StablePole
+    if cmds.attributeQuery('StablePole', n=config, exists=True):
+        use_stable_pole = cmds.getAttr(config + '.StablePole')
+    else:
+        use_stable_pole = True
 
     # compatible with older versions without AutoOrient
     if cmds.attributeQuery('AutoOrient', n=config, exists=True):
@@ -826,7 +939,11 @@ def build_quadlimb_block():
         # back legs knee popped sideways at rest)
         pole_on_leg_plane(pv_loc, ik_joints[0], ik_joints[1], ik_joints[2])
 
-        cmds.poleVectorConstraint(pv_loc, backwards_ik[0])
+        # the stable pole needs its own locator for this chain, its IK line ends on the ball
+        back_pv_loc = pv_loc
+        if use_stable_pole:
+            back_pv_loc = cmds.duplicate(pv_loc, n=pv_loc.replace(nc['locator'], '_Back' + nc['locator']))[0]
+        cmds.poleVectorConstraint(back_pv_loc, backwards_ik[0])
 
         pos_ik = cmds.xform(ik_joints[0], q=True, t=True, ws=True)[2]
         pos_sys = cmds.xform(back_sys_joint_b, q=True, t=True, ws=True)[2]
@@ -921,7 +1038,8 @@ def build_quadlimb_block():
         #Hierarchy
         cmds.parent(sub_ik_ctrl_root_grp, main_ik_ctrl)
         cmds.parent(ball_ctrl_root_grp, sub_ik_ctrl)
-        cmds.parentConstraint(pv_ctrl, pv_loc, mo=True)
+        if not use_stable_pole:
+            cmds.parentConstraint(pv_ctrl, pv_loc, mo=True)
         cmds.parentConstraint(top_ctrl, back_sys_joint_a, mo=True)
         cmds.parentConstraint(top_ctrl, ik_joints[0], mo=True)
         cmds.orientConstraint(sub_ik_ctrl, ik_joints[-1], mo=True)
@@ -1195,6 +1313,14 @@ def build_quadlimb_block():
         cmds.parent(main_joints_grp, stretch_ik_offset_grp[0], third_to_fourth_ik[0],
                     back_sys_joint_a, pv_loc,
                     clean_main_system_grp)
+        if use_stable_pole:
+            cmds.parent(back_pv_loc, clean_main_system_grp)
+            # before the mirror, so the right leg is flipped with the same math
+            if not stable_pole(limb, pv_loc.replace(nc['locator'], '_StablePole'), pv_ctrl, top_ctrl, sub_ik_ctrl,
+                               clean_rig_grp, [(pv_loc, ik_joints[2]), (back_pv_loc, sub_ik_ctrl)]):
+                cmds.warning('QuadLimb: {} knee is straight in the guide, pole follows the controller'.format(pv_ctrl))
+                for pole in (pv_loc, back_pv_loc):
+                    cmds.parentConstraint(pv_ctrl, pole, mo=True)
 
         for twist in twists:
             cmds.parent(twist['twist_grp'], clean_ribbons_grp)

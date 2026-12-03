@@ -16,7 +16,7 @@ MCP_DIR = Path(__file__).resolve().parents[1] / 'Dev' / 'MayaMCP'
 
 
 def _tree(name):
-    return ast.parse((MCP_DIR / name).read_text())
+    return ast.parse((MCP_DIR / name).read_text(encoding='utf-8-sig'))
 
 
 def _server_actions():

@@ -118,6 +118,9 @@ def _drive(node, world_plug, name):
     cmds.setAttr(node + '.inheritsTransform', 0)
     if cmds.nodeType(node) == 'joint':
         cmds.setAttr(node + '.jointOrient', 0, 0, 0)
+        # the channels are already world values, compensating the parent joint scale would divide the rig scale
+        # out of every joint after the first (the clavicles and the front legs would not scale with the rig)
+        cmds.setAttr(node + '.segmentScaleCompensate', 0)
     decompose = cmds.createNode('decomposeMatrix', n=name + '_DecomposeMatrix')
     cmds.connectAttr(world_plug, decompose + '.inputMatrix')
     for attr in ['Translate', 'Rotate', 'Scale']:
@@ -377,7 +380,8 @@ def build_quadspine_block():
     cmds.setAttr(spine_cv + '.visibility', 0)
     cmds.parent(spine_cv, clean_rig_grp)
     # HipBend / ChestBend: the CV next to the hip / chest also turns with that controller rotation, so rotating
-    # them bends the spine instead of only the end joint
+    # them bends the spine instead of only the end joint. Measured against the block parent turn, rotating the
+    # whole rig or body is not a bend
     mt.line_attr(input=share_loc, name='Bend')
     bend_attrs = {1: mt.new_attr(input=share_loc, name='HipBend', min=0, max=1, default=1),
                   len(ik_ctrls) - 2: mt.new_attr(input=share_loc, name='ChestBend', min=0, max=1, default=1)}
@@ -400,10 +404,17 @@ def build_quadspine_block():
             cmds.setAttr(turned + '.operation', 3)
             cmds.setAttr(turned + '.input1', *rest_vector)
             cmds.connectAttr(turn, turned + '.matrix')
+            parent_turn = limb._mult_matrix(label + '_ParentTurn_MultMatrix', [
+                _rotation_only(_world(block_parent)).inverse(),
+                limb._pick_matrix(label + '_Parent_PickMatrix', limb._unscaled_world(block_parent), translate=False)])
+            carried = cmds.createNode('vectorProduct', n=label + '_Carried_VectorProduct')
+            cmds.setAttr(carried + '.operation', 3)
+            cmds.setAttr(carried + '.input1', *rest_vector)
+            cmds.connectAttr(parent_turn, carried + '.matrix')
             delta = cmds.createNode('plusMinusAverage', n=label + '_Delta_PlusMinusAverage')
             cmds.setAttr(delta + '.operation', 2)
             cmds.connectAttr(turned + '.output', delta + '.input3D[0]')
-            cmds.setAttr(delta + '.input3D[1]', *rest_vector)
+            cmds.connectAttr(carried + '.output', delta + '.input3D[1]')
             point = limb._vector_op(label + '_PlusMinusAverage', point,
                                     limb._vector_scale(label + '_Weight_MultiplyDivide', delta + '.output3D', bend_attr), 1)
         cmds.connectAttr(point, '{}.controlPoints[{}]'.format(spine_cv_shape, num), f=True)

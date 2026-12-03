@@ -170,15 +170,16 @@ The games rig (and `PigTemplate`, built from it) breaks the rule on both legs;
 treat it as the exception, not the reference. A biped dinosaur rig that uses a
 single QuadLimb leg also has its PV in front (+63) of a Z+ hip, not a quad.
 
-**QuadLimb v002 build caveat.** The PV *control* is matched to the PV guide,
-but the pole locator the IK actually uses (`L_*Knee_Ik_Jnt_Loc`, driven by the
-control with an offset) is moved by `pole_on_leg_plane` to the side the knee
-bends to — the opposite side. In the built QuadTemplate: back PV control
-Z -108, its locator Z -26 (in front of the knee at -54); front control Z +91,
-locator Z +17 (behind the knee at +33, only 15 cm away). Dragging the front
-PV control 30 cm further forward pushes the locator across the knee and the
-knee jumps 10 cm. Keep this in mind when animating or when changing
-`ForcePoleVectorDistance`.
+**QuadLimb v002 pole vector.** The PV *control* is matched to the PV guide,
+but the pole the IK actually uses (`L_*Knee_Ik_Jnt_Loc`) sits on the side the
+knee bends to (`pole_on_leg_plane`) — the opposite side. With `StablePole` on
+(default, also for configs saved without the setting) that locator is not
+carried by the control: it is computed from the hip -> foot line and the
+sideways axis of the control. Foot pitch leaves the knee plane alone, foot yaw
+turns it, dragging the control sideways aims the knee, dragging it forward /
+back or up / down does nothing. With `StablePole` off the locator follows the
+control rigidly, and a PV that follows the foot flips the knee at around 30
+degrees of foot pitch.
 
 ### Feet (`L_FrFoot_Block`, `L_BkFoot_Block`)
 

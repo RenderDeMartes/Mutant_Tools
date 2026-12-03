@@ -376,7 +376,21 @@ def _build_single_fk_side(name, loc_guide, config, nc, setup, is_mirror_side=Fal
         cmds.parentConstraint(jnt, bind_joint)
         cmds.scaleConstraint(jnt, bind_joint)
 
-        cmds.parent(bind_joint, 'Bind_Joints_Grp')
+        # SetBindJointParent: put the bind joint inside the skeleton of another block (older configs do not have it)
+        bind_parent = ''
+        if cmds.attributeQuery('SetBindJointParent', node=config, exists=True):
+            bind_parent = cmds.getAttr('{}.SetBindJointParent'.format(config)) or ''
+        if name.startswith(nc['right']) and bind_parent.startswith(nc['left']):
+            bind_parent = bind_parent.replace(nc['left'], nc['right'], 1)
+
+        if bind_parent and cmds.objExists(bind_parent):
+            cmds.parent(bind_joint, bind_parent)
+            # the scale constraint already gives the full scale, compensating the parent would remove the rig scale
+            cmds.setAttr('{}.segmentScaleCompensate'.format(bind_joint), 0)
+        else:
+            if bind_parent:
+                cmds.warning('Single_FK: SetBindJointParent {} not found, bind joint goes to Bind_Joints_Grp'.format(bind_parent))
+            cmds.parent(bind_joint, 'Bind_Joints_Grp')
 
     #clean if COG
     if 'COG' in str(ctrl):
