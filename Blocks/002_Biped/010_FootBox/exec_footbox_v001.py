@@ -161,9 +161,9 @@ def build_footbox_block(toes=False, ball=False, heel=False, inner=False, outter=
     cmds.connectAttr(vis_attr, '{}.v'.format(l_fingers_cube))
     cmds.connectAttr(vis_attr, '{}.v'.format(l_ankle_cube))
 
-    cmds.connectAttr(transparency_attr, '{}.transparencyR'.format(l_material))
-    cmds.connectAttr(transparency_attr, '{}.transparencyG'.format(l_material))
-    cmds.connectAttr(transparency_attr, '{}.transparencyB'.format(l_material))
+    cmds.connectAttr(transparency_attr, '{}.transparencyR'.format(l_material), force=True)
+    cmds.connectAttr(transparency_attr, '{}.transparencyG'.format(l_material), force=True)
+    cmds.connectAttr(transparency_attr, '{}.transparencyB'.format(l_material), force=True)
 
     if mirror:
         r_material= create_lambert_material(color, name=name.replace(nc['left'], nc['right']))
@@ -179,9 +179,9 @@ def build_footbox_block(toes=False, ball=False, heel=False, inner=False, outter=
         cmds.connectAttr(vis_attr, '{}.v'.format(r_fingers_cube))
         cmds.connectAttr(vis_attr, '{}.v'.format(r_ankle_cube))
 
-        cmds.connectAttr(transparency_attr, '{}.transparencyR'.format(r_material))
-        cmds.connectAttr(transparency_attr, '{}.transparencyG'.format(r_material))
-        cmds.connectAttr(transparency_attr, '{}.transparencyB'.format(r_material))
+        cmds.connectAttr(transparency_attr, '{}.transparencyR'.format(r_material), force=True)
+        cmds.connectAttr(transparency_attr, '{}.transparencyG'.format(r_material), force=True)
+        cmds.connectAttr(transparency_attr, '{}.transparencyB'.format(r_material), force=True)
 
 
     # build complete ----------------------------------------------------
@@ -190,6 +190,33 @@ def build_footbox_block(toes=False, ball=False, heel=False, inner=False, outter=
 
 
 #build_footbox_block()
+
+# marks the shading nodes this block made: a rebuild reuses them and never takes over the user's
+FOOTBOX_TAG = 'mutantFootBox'
+
+
+def tag_footbox_node(node, key):
+    cmds.addAttr(node, longName=FOOTBOX_TAG, dataType='string')
+    cmds.setAttr('{}.{}'.format(node, FOOTBOX_TAG), key, type='string')
+
+
+def find_footbox_node(nodes, key, name):
+    """The node of `nodes` tagged with `key`, or None. A user's duplicate keeps the tag, so `name` wins."""
+    found = [n for n in nodes or []
+             if cmds.attributeQuery(FOOTBOX_TAG, node=n, exists=True)
+             and cmds.getAttr('{}.{}'.format(n, FOOTBOX_TAG)) == key
+             and not cmds.referenceQuery(n, isNodeReferenced=True)]
+    if not found:
+        return None
+    return name if name in found else sorted(found)[0]
+
+
+def set_color_if_free(plug, value):
+    # leave a texture or anything else the user plugged in
+    plugs = [plug] + [plug + axis for axis in 'RGB']
+    if not any(cmds.listConnections(p, source=True, destination=False) for p in plugs):
+        cmds.setAttr(plug, *value, type='double3')
+
 
 def create_lambert_material(color='light_blue', name='Name'):
     # Dictionary mapping color names to RGB values
@@ -207,17 +234,18 @@ def create_lambert_material(color='light_blue', name='Name'):
         'brown': (0.4, 0.2, 0)
     }
 
-    # Create a Blinn material
-    material_name = cmds.shadingNode('lambert', asShader=True, name=name)
+    # The material outlives the deleted rig: reuse it instead of adding one on every rebuild
+    material_name = find_footbox_node(cmds.ls('*.' + FOOTBOX_TAG, objectsOnly=True, type='lambert'), name, name)
+    if not material_name:
+        material_name = cmds.shadingNode('lambert', asShader=True, name=name)
+        tag_footbox_node(material_name, name)
 
     # Set the color of the material based on the input
-    if color in colors:
-        cmds.setAttr(material_name + '.color', *colors[color], type='double3')
-    else:
+    if color not in colors:
         cmds.warning("Invalid color input. Defaulting to light blue.")
-        cmds.setAttr(material_name + '.color', *colors['light_blue'], type='double3')
-
-    cmds.setAttr(material_name + '.transparency', 0.75, 0.75, 0.75, type='double3')
+        color = 'light_blue'
+    set_color_if_free(material_name + '.color', colors[color])
+    set_color_if_free(material_name + '.transparency', (0.75, 0.75, 0.75))
 
     return material_name
 
@@ -226,9 +254,16 @@ def assign_material_to_object(material_name, objects):
     # Assign the material to the currently selected objects
     cmds.select(objects)
     if objects:
-        shading_group_name = cmds.sets(renderable=True, noSurfaceShader=True, empty=True)
-        print('Shading group name' + shading_group_name)
-        cmds.connectAttr(material_name + '.outColor', shading_group_name + '.surfaceShader', force=True)
+        key = cmds.getAttr('{}.{}'.format(material_name, FOOTBOX_TAG))
+        groups = cmds.listConnections(material_name + '.outColor', source=False, destination=True,
+                                      type='shadingEngine')
+        shading_group_name = find_footbox_node(groups, key, material_name + 'SG')
+        if not shading_group_name:
+            shading_group_name = cmds.sets(renderable=True, noSurfaceShader=True, empty=True,
+                                           name=material_name + 'SG')
+            tag_footbox_node(shading_group_name, key)
+            cmds.connectAttr(material_name + '.outColor', shading_group_name + '.surfaceShader', force=True)
+        print('Shading group name ' + shading_group_name)
         cmds.sets(objects, edit=True, forceElement=shading_group_name)
 
 def create_poly_cube_with_faces(name, front, back, inner, outer, offset_y, offset_x, parent, mirror, force_y_zero):
