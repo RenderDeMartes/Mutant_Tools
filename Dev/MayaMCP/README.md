@@ -255,6 +255,8 @@ python Dev/MayaMCP/run_in_maya.py script.py --port 7501
 `guide_fit.py` holds helpers for fitting block guides to a model
 (calibrated snapshots, mesh shell / tube-centre analysis, constrained
 limb and hand solvers). Workflow and rules: [GUIDE_FITTING.md](GUIDE_FITTING.md).
+Quadruped guide placement, blocks and controllers (from two finished hoofed
+rigs): [QUADRUPED_RIGS.md](QUADRUPED_RIGS.md).
 
 ## Changing the port range
 
