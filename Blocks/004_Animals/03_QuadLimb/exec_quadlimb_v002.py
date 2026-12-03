@@ -1171,37 +1171,8 @@ def build_quadlimb_block():
 
         cmds.connectAttr(normal_md + '.outputX', md3 + '.input1X', f=True)
 
-        #Stretchy fix: Connecting stretchy condition node to remap and reverse to control
-        #the IKRP's parent constraint's parent influences.
-        stretchy_IKRP_snap_remap = cmds.shadingNode("remapValue", au=True,
-                                                    name="{}_StretchySnapFix_Remap".format(attrs_loc))
-        cmds.setAttr("{}.inputMin".format(stretchy_IKRP_snap_remap), 1)
-        cmds.setAttr("{}.inputMax".format(stretchy_IKRP_snap_remap), 1.05)
-        cmds.setAttr("{}.outputMin".format(stretchy_IKRP_snap_remap), 0)
-        cmds.setAttr("{}.outputMax".format(stretchy_IKRP_snap_remap), 1)
-
-        cmds.connectAttr("{}.colorIfTrue.colorIfTrueR".format(contidion_node),
-                         "{}.inputValue".format(stretchy_IKRP_snap_remap))
-
-        stretchy_IKRP_snap_reverse = cmds.shadingNode("reverse", au=True,
-                                                      name="{}_Reverse".format(stretchy_IKRP_snap_remap))
-        # v002: the snap only with Stretch_On (v001 also snapped with no stretch: the knee popped straight at full
-        # reach, the hip -> ankle target jumped from the ankle to the ball)
-        # multiplyDivide / plusMinusAverage, not multDoubleLinear / addDoubleLinear: Maya 2026 turns those into multDL / addDL, which Maya 2024 can not open
-        snap = cmds.createNode('multiplyDivide', n=stretchy_IKRP_snap_remap + '_StretchOn_MultDoubleLinear')
-        cmds.connectAttr("{}.outValue".format(stretchy_IKRP_snap_remap), snap + '.input1X')
-        cmds.connectAttr(stretch_attr, snap + '.input2X')
-        cmds.connectAttr(snap + '.outputX', "{}.input.inputX".format(stretchy_IKRP_snap_reverse))
-
-        cmds.connectAttr(snap + '.outputX', "{}.{}W0".format(stretch_ik_parentConstr,ball_ctrl))
-        cmds.connectAttr("{}.output.outputX".format(stretchy_IKRP_snap_reverse),
-                         "{}.{}W1".format(stretch_ik_parentConstr, soft_ik_grp))
-
         # v002: stretch and soft ik on the hip -> ankle chain (the knee chain is what straightens, v001 measured hip ->
         # ball: the leg stopped short of the controller, then the snap popped it), no snap needed anymore
-        for attr in ['{}.{}W0'.format(stretch_ik_parentConstr, ball_ctrl), '{}.{}W1'.format(stretch_ik_parentConstr, soft_ik_grp)]:
-            for plug in cmds.listConnections(attr, s=True, d=False, p=True) or []:
-                cmds.disconnectAttr(plug, attr)
         cmds.setAttr('{}.{}W0'.format(stretch_ik_parentConstr, ball_ctrl), 0)
         cmds.setAttr('{}.{}W1'.format(stretch_ik_parentConstr, soft_ik_grp), 1)
         soft_attr = mt.new_attr(input=attrs_loc, name='SoftIk', min=0, max=10, default=0) if use_soft_ik else 0

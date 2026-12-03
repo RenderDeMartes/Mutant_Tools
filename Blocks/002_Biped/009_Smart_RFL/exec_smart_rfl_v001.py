@@ -340,20 +340,21 @@ def build_smart_rfl_block():
                 cmds.setAttr('{}.{}'.format(side_guide, attr), keyable =False, channelBox=False)
 
     #tiny hard code fix
-    try:
-        # creating reverse nodes to connect to IK Switch attributes.
-        L_IK_RFL_RevNode = cmds.createNode("reverse", name="L_Ankle_Ik_RFL_Reverse")
-        R_IK_RFL_RevNode = cmds.createNode("reverse", name="R_Ankle_Ik_RFL_Reverse")
-
-        # connecting reverse nodes to offset groups of RFL ctrls
-        cmds.connectAttr("L_Hip_Jnt_Switch_Loc.Switch_IK_FK", "{}.inputX".format(L_IK_RFL_RevNode), force=True)
-        cmds.connectAttr("{}.output.outputX".format(L_IK_RFL_RevNode), "L_Ankle_Ik_RFL_Ctrl_Grp.visibility", force=True)
-
-        cmds.connectAttr("R_Hip_Jnt_Switch_Loc.Switch_IK_FK", "{}.inputX".format(R_IK_RFL_RevNode), force=True)
-        cmds.connectAttr("{}.output.outputX".format(R_IK_RFL_RevNode), "R_Ankle_Ik_RFL_Ctrl_GrpMirror_Grp.visibility",
-                         force=True)
-    except:
-        pass
+    # only for the sides that have these nodes: other rigs (or a second RFL block) would be left with an unused reverse
+    for rev_name, switch, vis in [
+            ('L_Ankle_Ik_RFL_Reverse', 'L_Hip_Jnt_Switch_Loc.Switch_IK_FK', 'L_Ankle_Ik_RFL_Ctrl_Grp.visibility'),
+            ('R_Ankle_Ik_RFL_Reverse', 'R_Hip_Jnt_Switch_Loc.Switch_IK_FK', 'R_Ankle_Ik_RFL_Ctrl_GrpMirror_Grp.visibility')]:
+        try:
+            if not (cmds.objExists(switch) and cmds.objExists(vis)):
+                continue
+            if any(n.startswith(rev_name) for n in cmds.listConnections(vis, s=True, d=False) or []):
+                continue
+            # reverse node from the IK Switch attribute to the offset group of the RFL ctrl
+            reverse = cmds.createNode('reverse', name=rev_name)
+            cmds.connectAttr(switch, '{}.inputX'.format(reverse), force=True)
+            cmds.connectAttr('{}.output.outputX'.format(reverse), vis, force=True)
+        except Exception as e:
+            cmds.warning('Smart RFL: could not connect {} ({})'.format(rev_name, e))
 
 
 

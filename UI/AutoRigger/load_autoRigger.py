@@ -4130,10 +4130,17 @@ class AutoRigger(QtMutantWindow.Qt_Mutant):
 				cmds.warning('Could not free the game skeleton before deleting the rig, the new build may be wrong: {}'.format(e))
 
 		#Delete
+		from Mutant_Tools.Utils.Rigging import rebuild_cleanup
+		reload(rebuild_cleanup)
+		utility_nodes = rebuild_cleanup.rig_utility_nodes([build_grp, 'Mutant_Rig'])
 		if cmds.objExists(build_grp):
 			cmds.delete(build_grp)
 		if cmds.objExists('Mutant_Rig'):
 			cmds.delete('Mutant_Rig')
+		# utility nodes of the deleted rig that Maya leaves behind, or every rebuild adds a new set
+		dead = rebuild_cleanup.delete_dead_utility_nodes(utility_nodes)
+		if dead:
+			print('Deleted {} leftover utility nodes of the previous build'.format(len(dead)))
 
 		return temp_skin_folder, temp_controllers_folder
 

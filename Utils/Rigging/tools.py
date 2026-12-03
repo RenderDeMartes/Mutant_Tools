@@ -1527,24 +1527,19 @@ class Tools_class(object):
 
 		#BASED ON OLD ONE in RDM Tools V1 (Sorry for the spanish i just copy paste it)
 
-		#Im deleting one node so if theres one already in the scene i dont want to delete it
-		if cmds.objExists('makeTextCurves1'):
-			cmds.rename ('makeTextCurves1','makeTextCurves1LOL')
-
 		#Lets Create some curves
 		Texto = '_'+ name_text
 		Color = color
 
 		LetrasDobles = []
 
-		Text = cmds.textCurves (n= Texto, t = Texto, o = True, f = font)
+		# no history: the makeTextCurves node would stay in the scene after the rig is deleted
+		Text = cmds.textCurves (n= Texto, t = Texto, o = True, f = font, constructionHistory = False)
 		Lista= cmds.listRelatives (Text, ad = True)
 
 		#print Lista
 		Shape = Lista[1]
 		#print Shape
-		if cmds.objExists('makeTextCurves1'):
-			cmds.delete ('makeTextCurves1')
 		for Curva in Lista:
 			if cmds.objectType(str(Curva), isType='nurbsCurve'):
 				#print Curva
