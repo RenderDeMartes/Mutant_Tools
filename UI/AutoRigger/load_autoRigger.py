@@ -97,6 +97,17 @@ from Mutant_Tools.Utils.IO import io_report
 from Mutant_Tools.Utils.Rigging import block_hooks
 from Mutant_Tools.UI.AutoRigger import build_log
 
+
+def _block_exec_ns():
+	"""Namespace for running a block's import / reload / exec / build strings.
+
+	Since Python 3.13 (Maya 2027) every bare exec() or eval() inside a
+	function gets a fresh locals() snapshot, so a module imported by one
+	exec() is gone by the next one (NameError on the block command).
+	Run every step of one block in this shared dict instead.
+	"""
+	return dict(globals())
+
 # Read dev_mode early so reloads only happen during active development.
 # In production (dev_mode Off) skipping reloads avoids re-running all
 # module-level code on every UI open, which is the #1 startup cost.
@@ -2011,11 +2022,12 @@ class AutoRigger(QtMutantWindow.Qt_Mutant):
 		# Remember which blocks exist before creation
 		existing_blocks = set(self.side_block_widgets.keys())
 
-		exec (block['import'])
+		ns = _block_exec_ns()
+		exec(block['import'], ns)
 		if mt.check_dev_mode():
-			try:exec (block['imp.reload'])
+			try:exec(block['imp.reload'], ns)
 			except: print ('couldnt imp.reload {}'.format(bock_path))
-		exec (block['exec_command'])
+		exec(block['exec_command'], ns)
 		mt.update_icons()
 
 		# Rebuild the entire side panel so block names come from the real
@@ -2391,11 +2403,12 @@ class AutoRigger(QtMutantWindow.Qt_Mutant):
 
 		cmds.undoInfo(openChunk=True)
 		try:
-			exec(block['import'])
+			ns = _block_exec_ns()
+			exec(block['import'], ns)
 			if mt.check_dev_mode():
-				try: exec(block['imp.reload'])
+				try: exec(block['imp.reload'], ns)
 				except: print('couldnt imp.reload {}'.format(json_path))
-			exec(block['exec_command'])
+			exec(block['exec_command'], ns)
 			mt.update_icons()
 
 			new_block = None
@@ -3241,9 +3254,7 @@ class AutoRigger(QtMutantWindow.Qt_Mutant):
 		if build_cmd:
 			build_cmd_force = build_cmd.replace('()', '(force=True)') if '()' in build_cmd else build_cmd
 
-			# Explicit namespace: an exec'd import inside a method is not
-			# guaranteed to be visible to a later bare eval().
-			ns = dict(globals())
+			ns = _block_exec_ns()
 
 			# Ensure module is imported
 			if import_cmd:
@@ -3402,16 +3413,17 @@ class AutoRigger(QtMutantWindow.Qt_Mutant):
 						build_cmd_force = build_cmd.replace('()', '(force=True)') if '()' in build_cmd else build_cmd
 						
 						# Ensure module is imported
+						ns = _block_exec_ns()
 						if import_cmd:
 							try:
-								exec(import_cmd)
+								exec(import_cmd, ns)
 								reload_cmd = import_cmd.replace('import ', 'reload(') + ')'
-								exec(reload_cmd)
+								exec(reload_cmd, ns)
 							except:
 								pass
 						
 						try:
-							eval(build_cmd_force)
+							eval(build_cmd_force, ns)
 							executed = True
 						except Exception as e:
 							print('Could not execute pre-build block via build command: {}. Error: {}. Falling back to default legacy execution.'.format(build_cmd_force, e))
@@ -3492,8 +3504,9 @@ class AutoRigger(QtMutantWindow.Qt_Mutant):
 				self.ui.bar_label.setText(buid_command)
 				self.ui.bar_label.setToolTip(buid_command)
 
-				exec(import_command)
-				exec(reload_command)
+				block_ns = _block_exec_ns()
+				exec(import_command, block_ns)
+				exec(reload_command, block_ns)
 				print ('Import successfully {}'.format(import_command))
 				pre_build_nodes = self.get_all_nodes()
 				
@@ -3529,7 +3542,7 @@ class AutoRigger(QtMutantWindow.Qt_Mutant):
 				cmds.select(block)
 				#Build the blocks
 				recipe_obj = None
-				recipe_obj = eval(buid_command)
+				recipe_obj = eval(buid_command, block_ns)
 				recipe_name = block.replace(nc['module'],'')
 				add_on = {recipe_name:recipe_obj}
 				self.recipes_dict.update(add_on)
@@ -3666,16 +3679,17 @@ class AutoRigger(QtMutantWindow.Qt_Mutant):
 						build_cmd_force = build_cmd.replace('()', '(force=True)') if '()' in build_cmd else build_cmd
 						
 						# Ensure module is imported
+						ns = _block_exec_ns()
 						if import_cmd:
 							try:
-								exec(import_cmd)
+								exec(import_cmd, ns)
 								reload_cmd = import_cmd.replace('import ', 'reload(') + ')'
-								exec(reload_cmd)
+								exec(reload_cmd, ns)
 							except:
 								pass
 						
 						try:
-							eval(build_cmd_force)
+							eval(build_cmd_force, ns)
 							executed = True
 						except Exception as e:
 							print('Could not execute deferred block via build command: {}. Error: {}. Falling back to default legacy execution.'.format(build_cmd_force, e))
