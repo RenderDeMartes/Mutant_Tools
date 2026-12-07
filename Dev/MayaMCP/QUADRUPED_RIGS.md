@@ -145,34 +145,23 @@ The games rig has a short, wide-set front leg (fetlock only 11.6 below the carpu
 legs at X 33 vs back legs at X 22-27); the anim rig has a long cannon bone and both
 leg pairs at X ~11 (48 % of the half-width).
 
-**Pole vectors — rule: opposite to where the first guide aims in Z.**
+**Pole vectors — rule: on the side the knee bends to.**
 Read the `Hip` guide's aim (hip -> knee) in world Z:
 
 | Hip guide aims | PV guide goes | Typical leg |
 |---|---|---|
-| **Z+** (knee ahead of the hip) | **Z- (behind)** | back legs (`DogMode` Back) |
-| **Z-** (knee behind the hip) | **Z+ (in front)** | front legs (`DogMode` Front) |
+| **Z+** (knee ahead of the hip) | **Z+ (in front)** | back legs (`DogMode` Back) |
+| **Z-** (knee behind the hip) | **Z- (behind)** | front legs (`DogMode` Front) |
 
-PV at knee height, ~1-1.5 leg lengths away. Checked on the quad template and
-on finished quad rigs (hip -> knee Z, PV Z relative to the hip):
-
-| Rig | Back leg | Front leg |
-|---|---|---|
-| Mutant QuadTemplate | +10 -> PV -44 | -4 -> PV +54 |
-| Small quad (anim) | +5 -> PV -18 | -2 -> PV +20 |
-| Large quad A (2 versions) | +6 -> PV -56 | -5 -> PV +46 |
-| Large quad B, final | +17 -> PV -158 | -38 -> PV +73 |
-| Large quad B, first guides | +25 -> PV -148 | -46 -> PV **-93** (later fixed to +73) |
-| Anim rig from sections 1-4 | +2.5 -> PV -60 | -5.5 -> PV +50 |
-| Games rig / `PigTemplate` | +0.8 -> PV **+64** | -22 -> PV **-73** |
-
-The games rig (and `PigTemplate`, built from it) breaks the rule on both legs;
-treat it as the exception, not the reference. A biped dinosaur rig that uses a
-single QuadLimb leg also has its PV in front (+63) of a Z+ hip, not a quad.
+PV at knee height, about half a leg length off the hip -> ankle line (the Mutant
+QuadTemplate uses 35 cm; keep the front and back controls apart). The new-block
+default and `PigTemplate` already follow this. The older finished rigs measured
+in sections 1-4 have their PVs on the opposite side: with `StablePole` the
+control then moves against the knee when the foot yaws.
 
 **QuadLimb v002 pole vector.** The PV *control* is matched to the PV guide,
-but the pole the IK actually uses (`L_*Knee_Ik_Jnt_Loc`) sits on the side the
-knee bends to (`pole_on_leg_plane`) — the opposite side. With `StablePole` on
+but the pole the IK actually uses (`L_*Knee_Ik_Jnt_Loc`) is always on the side
+the knee bends to (`pole_on_leg_plane`). With `StablePole` on
 (default, also for configs saved without the setting) that locator is not
 carried by the control: it is computed from the hip -> foot line and the
 sideways axis of the control. Foot pitch leaves the knee plane alone, foot yaw
@@ -305,8 +294,8 @@ a `_Skl` game skeleton, fewer bind joints: 176 vs 249).
    at the fetlock. Root rotation + `tx` and one `rz` bend per joint, all on one
    plane (`gf.project_chain_to_plane`). Use `gf.limb_joints` to find the bends
    on thick legs.
-5. PV guide at knee height, 1-1.5 leg lengths away, opposite to the hip
-   guide's aim in Z (hip aims Z+ -> PV behind, Z- -> PV in front).
+5. PV guide at knee height, about half a leg length out, on the side the knee
+   bends to (hip aims Z+ -> PV in front, Z- -> PV behind).
 6. Decide games vs animation first: games adds the `Convert*` /
    `CustomGameParents` blocks and keeps bind joints lean; animation adds
    ribbons, face locals and correctives.

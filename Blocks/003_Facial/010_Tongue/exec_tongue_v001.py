@@ -1,5 +1,6 @@
 from __future__ import absolute_import
 from maya import cmds
+import maya.api.OpenMaya as om
 import json
 try:
     import importlib;from importlib import reload
@@ -20,6 +21,27 @@ mt = main_mutant.Mutant()
 
 TAB_FOLDER = '003_Facial'
 PYBLOCK_NAME = 'exec_tongue'
+
+
+def follow_world_transform(target, node):
+    """Make node follow the world translate, rotate and scale of target, keeping its offset.
+
+    A scaleConstraint reads the wrong scale from a squashed joint chain, so the values are taken from
+    the world matrix of the target. Shear is left out, the same as on the game skeleton.
+    """
+    cmds.loadPlugin('matrixNodes', quiet=True)
+    offset = om.MMatrix(cmds.getAttr(node + '.worldMatrix[0]')) * om.MMatrix(cmds.getAttr(target + '.worldInverseMatrix[0]'))
+
+    matrix = cmds.createNode('multMatrix', name=node + '_Follow_MultMatrix')
+    cmds.setAttr(matrix + '.matrixIn[0]', list(offset), type='matrix')
+    cmds.connectAttr(target + '.worldMatrix[0]', matrix + '.matrixIn[1]')
+    cmds.connectAttr(node + '.parentInverseMatrix[0]', matrix + '.matrixIn[2]')
+
+    decompose = cmds.createNode('decomposeMatrix', name=node + '_Follow_DecomposeMatrix')
+    cmds.connectAttr(matrix + '.matrixSum', decompose + '.inputMatrix')
+    cmds.connectAttr(node + '.rotateOrder', decompose + '.inputRotateOrder')
+    for channel in ('Translate', 'Rotate', 'Scale'):
+        cmds.connectAttr(decompose + '.output' + channel, node + '.' + channel.lower())
 
 
 
@@ -167,13 +189,17 @@ def build_tongue_block():
     clean_ctrl_grp = cmds.group(em=True, name=name + nc['ctrl'] + nc['group'])
     clean_rig_grp = cmds.group(em=True, name=name + '_Rig' + nc['group'])
 
-    cmds.parentConstraint(block_parent, clean_ctrl_grp, mo=True)
-
     cmds.parent(clean_rig_grp, '{}{}'.format(setup['rig_groups']['misc'], nc['group']))
     cmds.parent(clean_ctrl_grp, setup['base_groups']['control'] + nc['group'])
 
+    # the group takes the place and axes of the parent, so the parent scale lands on the right axes
+    follow_target = block_parent[0] if isinstance(block_parent, list) else block_parent
+    cmds.matchTransform(clean_ctrl_grp, follow_target, position=True, rotation=True)
+
     cmds.parent(granfather_ctrl_root, main_root_grp, clean_ctrl_grp)
     cmds.parent(new_guide, clean_rig_grp)
+
+    follow_world_transform(follow_target, clean_ctrl_grp)
 
 
     print ('Build {} Success'.format(block))
