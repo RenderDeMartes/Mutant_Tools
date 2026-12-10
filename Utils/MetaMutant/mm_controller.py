@@ -411,7 +411,8 @@ class Workflow:
         mm_faceboard.build(self.paths().custom_dna, head=self.s.custom_mesh + RESULT_SUFFIX, log=self.log, epic_board=board, lid_travel=travel)
 
     def apply_fixes(self):
-        """What the proportions of your head still ask for once the rig moves: lids that meet, teeth inside the skin."""
+        """What the proportions of your head still ask for once the rig moves: lids that meet, teeth inside the skin,
+        the inside of the mouth behind it, a tongue that comes out between the lips."""
         import mm_core as core
         import mm_fixes
         import mm_rig
@@ -435,6 +436,12 @@ class Workflow:
             arches = {mesh + RESULT_SUFFIX: (up, low) for mesh, (up, low, _) in self.teeth_arches().items() if mesh != self.s.custom_mesh}
             mm_fixes.place_teeth(head, arches, points, mm_rig.ROOT, log=self.log)
             mm_fixes.fit_teeth(head, list(arches), points, log=self.log)
+        if self.s.tuck_mouth:
+            mm_fixes.tuck_mouth(head, points, mm_rig.ROOT, log=self.log)
+        if self.s.lift_tongue and self.s.teeth:
+            tongues = {(head if mesh == self.s.custom_mesh else mesh + RESULT_SUFFIX): tongue
+                       for mesh, (_, _, tongue) in self.teeth_arches().items() if tongue}
+            mm_fixes.lift_tongue(head, tongues, points, mm_rig.ROOT, log=self.log)
 
     def transfer(self):
         import maya.cmds as cmds  # type: ignore
@@ -497,8 +504,11 @@ class Workflow:
 
             for mesh, (upper, lower, tongue) in self.teeth_arches(lambda m: mm_maya.mesh_points(copies[m])).items():
                 mm_maya.set_rigid(copies[mesh], {core.TEETH_UPPER_JOINT: upper, core.TEETH_LOWER_JOINT: lower})
+                # the tongue from the MetaHuman's tongue alone, tip to tip: all of it comes out, not only its top
+                like_tongue = mm_maya.copy_tongue_skin(teeth_source, copies[mesh], tongue) if tongue else 0
                 self.log(f"{copies[mesh]}: upper teeth {len(upper)}, lower teeth {len(lower)} vertices follow their jaw whole"
-                         + (f", tongue {len(tongue)} as the MetaHuman's" if tongue else ""))
+                         + (f", tongue {len(tongue)} weighted like the MetaHuman's tongue, tip to tip" if like_tongue
+                            else f", tongue {len(tongue)} as the MetaHuman's" if tongue else ""))
         if self.s.blendshapes:
             # with lines, the sockets follow the MetaHuman's insides like the rest, so no lid tears away from them
             still = sorted(set(eye_parts.get(self.s.custom_mesh, []) + teeth_parts.get(self.s.custom_mesh, [])
@@ -518,6 +528,23 @@ class Workflow:
         self.log(f"rig placed on your head (its original position); your {', '.join(copies)} hidden, not changed")
         self.applied = True
         self.log(f"rig transferred from {source} to {', '.join(copies.values())}")
+
+    def follow_face(self, meshes: List[str]) -> List[str]:
+        """Your own meshes on the face rig too: the body the head was cut from, brows, lashes. They get <head>_MH's
+        skin and blendshapes, fading out away from the head (mm_maya.follow_face). Returns the meshes done."""
+        import maya.cmds as cmds  # type: ignore
+
+        _, mm_maya = self.modules()
+        rig = set(self.result_names()) | {self.s.custom_mesh}
+        mine = []
+        for mesh in meshes:
+            if mesh in rig or "|metaMutant_" in (cmds.ls(mesh, long=True) or [""])[0]:
+                self.log(f"{mesh}: part of the rig or your head, skipped")
+            else:
+                mine.append(mesh)
+        if not mine:
+            raise RuntimeError("select your own meshes (the body the head was cut from, brows, lashes), not the rig's")
+        return mm_maya.follow_face(self.s.custom_mesh + RESULT_SUFFIX, mine, log=self.log)
 
     @staticmethod
     def _split_eyes(entries):

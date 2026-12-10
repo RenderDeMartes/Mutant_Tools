@@ -79,7 +79,9 @@ class Store(unittest.TestCase):
         points = mp.empty()
         points["guides"]["Chin"] = {}
         text = mp.summary(points, {"upper_lip": ["a"], "lower_lip": []}, ["eye"], [])
-        self.assertEqual(text, f"1 of {len(mp.GUIDES)} points, 0 of {len(mp.LINES)} lines, 1 regions, eyes")
+        self.assertEqual(text, f"1 of {len(mp.GUIDES)} points, 0 of {len(mp.LINES)} lines, 1 region, eyes")
+        both = mp.summary(points, {"upper_lip": ["a"], "lower_lip": ["b"]}, [], ["teeth"])
+        self.assertEqual(both, f"1 of {len(mp.GUIDES)} points, 0 of {len(mp.LINES)} lines, 2 regions, teeth")
 
 
 class Lines(unittest.TestCase):
@@ -116,6 +118,13 @@ class Lines(unittest.TestCase):
     def test_opening_is_where_two_lines_really_part(self):
         self.assertEqual(mp.opening_of([1, 2, 3, 4, 6, 7], [1, 2, 9, 6, 7]), ([2, 3, 4, 6], [2, 9, 6]))
         self.assertEqual(mp.opening_of([1, 2, 3], [1, 9, 3]), ([1, 2, 3], [1, 9, 3]))
+
+    def test_some_of_the_crease_can_be_kept_next_to_the_opening(self):
+        # shared 1 2 3 4 at the start (they part after 4), 6 7 8 9 at the end
+        upper, lower = [1, 2, 3, 4, 10, 6, 7, 8, 9], [1, 2, 3, 4, 11, 6, 7, 8, 9]
+        self.assertEqual(mp.opening_of(upper, lower), ([4, 10, 6], [4, 11, 6]))
+        self.assertEqual(mp.opening_of(upper, lower, 1 / 3), ([3, 4, 10, 6, 7], [3, 4, 11, 6, 7]))
+        self.assertEqual(mp.opening_of(upper, lower, 1.0), (upper, lower))
 
     def test_the_metahuman_mouth_opens_short_of_its_corners_and_each_eye_to_its_corners(self):
         up, low = mp.opening_of(mp.METAHUMAN_LINES["upper_lip"], mp.METAHUMAN_LINES["lower_lip"])

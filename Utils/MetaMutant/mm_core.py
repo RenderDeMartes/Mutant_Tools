@@ -18,6 +18,7 @@ Conventions
 
 from __future__ import annotations
 
+import heapq
 import json
 import math
 from dataclasses import dataclass, asdict
@@ -578,6 +579,42 @@ def mh_teeth_arches(skin: Sequence[Sequence[Tuple[int, float]]], names: Sequence
         elif weights.get(low, 0.0) >= TEETH_SURE:
             sure_lower.append(v)
     return upper, lower, sure_upper, sure_lower
+
+
+#: a MetaHuman teeth vertex is on its tongue from this share of its weight on the tongue's joints
+TONGUE_SHARE = 0.5
+#: how many of the MetaHuman's tongue vertices each of yours blends its weights from
+TONGUE_NEIGHBOURS = 4
+
+
+def tongue_of(weights: Sequence[Sequence[float]], names: Sequence[str]) -> List[int]:
+    """Ids of the tongue of a MetaHuman teeth mesh (one piece with the gums): the vertices with at least TONGUE_SHARE of
+    their weight (one row per vertex, a column per joint in `names`) on joints named Tongue."""
+    columns = [j for j, name in enumerate(names) if "tongue" in name.lower()]
+    if not columns:
+        return []
+    return [v for v, row in enumerate(weights) if sum(row[j] for j in columns) >= TONGUE_SHARE]
+
+
+def box_pairs(points: Sequence[Vec3], source: Sequence[Vec3], k: int = TONGUE_NEIGHBOURS) -> List[List[Tuple[int, float]]]:
+    """Per point, its `k` nearest `source` points and their shares (summing to 1, the nearer the more), with the box of
+    `points` laid onto the box of `source`, each axis on its own: tip to tip and underside to underside, whatever the
+    size and place of each."""
+    if not points or not source:
+        return [[] for _ in points]
+    lo = [min(p[a] for p in points) for a in range(3)]
+    hi = [max(p[a] for p in points) for a in range(3)]
+    s_lo = [min(p[a] for p in source) for a in range(3)]
+    s_hi = [max(p[a] for p in source) for a in range(3)]
+    out = []
+    for p in points:
+        q = [s_lo[a] + ((p[a] - lo[a]) / (hi[a] - lo[a]) if hi[a] > lo[a] else 0.5) * (s_hi[a] - s_lo[a]) for a in range(3)]
+        far = [sum((q[a] - s[a]) ** 2 for a in range(3)) for s in source]
+        near = heapq.nsmallest(k, range(len(source)), key=far.__getitem__)
+        shares = [1.0 / max(far[i], 1e-12) for i in near]  # inverse square distance
+        total = sum(shares)
+        out.append([(i, w / total) for i, w in zip(near, shares)])
+    return out
 
 
 def hinge_delta(old: Sequence[Vec3], new: Sequence[Vec3], hinge: Vec3, reach: float = HINGE_REACH) -> Optional[Vec3]:

@@ -659,6 +659,16 @@ class MetaMutantUI(QtMutantWindow.Qt_Mutant):
         views.addWidget(one)
         views.addStretch(1)
         text.addLayout(views)
+        own = QtWidgets.QHBoxLayout()
+        own.setContentsMargins(0, 2, 0, 0)
+        rig = _named(QtWidgets.QPushButton(' Rig selected meshes'), 'Ghost')
+        rig.setToolTip('Your own meshes on the face rig too: select the body the head was cut from, the brows, the lashes, '
+                       'and press. They get the skin and blendshapes of your rigged head, fading out away from it. '
+                       'Run it with the face board at rest.')
+        rig.clicked.connect(lambda *_: self.rig_selected())
+        own.addWidget(rig)
+        own.addStretch(1)
+        text.addLayout(own)
         row.addWidget(mark, 0, QtCore.Qt.AlignTop)
         row.addLayout(text, 1)
         box.hide()
@@ -732,7 +742,8 @@ class MetaMutantUI(QtMutantWindow.Qt_Mutant):
             for i, other in enumerate(later):
                 other.set_state('ready' if i == 0 else 'locked', '')
         self.ready_text.setText('{}_MH has the MetaHuman rig: skin, joints and blendshapes. Your head is as it '
-                                'was.'.format(self.workflow.s.custom_mesh))
+                                'was. Your body, brows or lashes can move with the face too: select them, then press '
+                                'Rig selected meshes.'.format(self.workflow.s.custom_mesh))
         self.ready.setVisible(all(other.state == 'done' for other in self.steps))
         self.show_progress()
 
@@ -794,6 +805,23 @@ class MetaMutantUI(QtMutantWindow.Qt_Mutant):
     def one_panel(self):
         import mm_faceboard
         mm_faceboard.single_view(log=self.log)
+
+    def rig_selected(self):
+        """Your own meshes (body, brows, lashes) on the face rig, from the selection."""
+        meshes = mm_controller.selected_meshes()
+        if not meshes:
+            cmds.warning('Meta Mutant: select your body, brows or lashes first')
+            return
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        cmds.undoInfo(openChunk=True, chunkName='Meta Mutant: rig selected meshes')
+        try:
+            if self.workflow.follow_face(meshes):
+                self.log('Done. Ctrl+Z undoes it.')
+        except RuntimeError as error:
+            self.log(str(error))
+        finally:
+            cmds.undoInfo(closeChunk=True)
+            QtWidgets.QApplication.restoreOverrideCursor()
 
     def open_work_folder(self):
         work = self.workflow.s.work_dir

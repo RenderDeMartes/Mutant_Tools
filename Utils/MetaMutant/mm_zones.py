@@ -38,6 +38,10 @@ SMOOTH_ROUNDS = 3
 SMOOTH_AMOUNT = 0.5
 #: source vertices kept per vertex after smoothing
 MAX_SOURCES = 12
+#: how far into the MetaHuman's lip crease (its upper and lower lip one line, out to the mouth corner) the corner of your
+#: mouth pairs, as a share of that crease: 0 the end of its opening, 1 its corner. A little keeps your corners closed a
+#: short way as the MetaHuman's are when the mouth opens, so the opening ends round; all of it leaves them stuck as wings
+CORNER_CREASE = 0.5
 
 
 class Ring(NamedTuple):
@@ -93,12 +97,13 @@ def inside_of(ring_vertices: Sequence[int], around: List[List[int]], outside_see
     return ~seen & ~wall & linked
 
 
-def _spread(sources: Dict[int, Tuple[int, float]], allowed: np.ndarray, around, points, part, along, depth) -> None:
-    """Dijkstra along the edges from the line vertices, carrying which line and where along it each vertex is nearest."""
+def _spread(sources: Dict[int, Tuple[int, float]], allowed: np.ndarray, around, points, part, along, depth, nearest) -> None:
+    """Dijkstra along the edges from the line vertices, carrying which line, where along it and which of its vertices
+    each vertex is nearest."""
     heap = []
     for v, (p, t) in sources.items():
         depth[v] = 0.0
-        part[v], along[v] = p, t
+        part[v], along[v], nearest[v] = p, t, v
         heap.append((0.0, v))
     heapq.heapify(heap)
     while heap:
@@ -111,7 +116,7 @@ def _spread(sources: Dict[int, Tuple[int, float]], allowed: np.ndarray, around, 
             nd = d + float(np.linalg.norm(points[v] - points[n]))
             if nd < depth[n]:
                 depth[n] = nd
-                part[n], along[n] = part[v], along[v]
+                part[n], along[n], nearest[n] = part[v], along[v], nearest[v]
                 heapq.heappush(heap, (nd, n))
 
 
@@ -131,14 +136,21 @@ def zones(points, edges: np.ndarray, ring: Ring, outside_seed: Optional[int] = N
     part = np.full(count, -1, int)
     along = np.zeros(count)
     depth = np.full(count, np.inf)
+    nearest = np.full(count, -1, int)
     is_wall = np.zeros(count, bool)
     is_wall[wall] = True
     for side in (inside, ~inside & ~is_wall):
-        partial_part, partial_along, partial_depth = part.copy(), along.copy(), depth.copy()
-        _spread(sources, side | is_wall, around, points, partial_part, partial_along, partial_depth)
-        part[side], along[side], depth[side] = partial_part[side], partial_along[side], partial_depth[side]
+        partial_part, partial_along, partial_depth, partial_nearest = part.copy(), along.copy(), depth.copy(), nearest.copy()
+        _spread(sources, side | is_wall, around, points, partial_part, partial_along, partial_depth, partial_nearest)
+        part[side], along[side], depth[side], nearest[side] = partial_part[side], partial_along[side], partial_depth[side], partial_nearest[side]
     for v, (p, t) in sources.items():
         part[v], along[v], depth[v] = p, t, 0.0
+    # nearest to a vertex on both lips' lines (a mouth corner, the MetaHuman's crease): above it is the upper lip,
+    # below it the lower (counted as upper, the skin under a mouth corner would move with the upper lip)
+    shared = sorted(set(ring.upper) & set(ring.lower))
+    if ring.name == "mouth" and shared:
+        tie = np.flatnonzero(np.isin(nearest, shared) & (depth > 0) & np.isfinite(depth))
+        part[tie] = np.where(points[tie, 1] >= points[nearest[tie], 1], UPPER, LOWER)
     # the walk only knows the nearest vertex of the line, and a line of few vertices would leave whole columns of
     # the head at one place along it: each vertex takes the nearest point of the segments there instead
     for p, chain in ((UPPER, ring.upper), (LOWER, ring.lower)):
@@ -170,17 +182,21 @@ def _along_segments(query: np.ndarray, line: np.ndarray, params: np.ndarray, nea
 
 
 def smooth_pairs(paired: Dict[int, Dict[int, float]], around: List[List[int]], fixed: np.ndarray,
-                 rounds: int = SMOOTH_ROUNDS, amount: float = SMOOTH_AMOUNT, keep: int = MAX_SOURCES) -> Dict[int, Dict[int, float]]:
+                 rounds: int = SMOOTH_ROUNDS, amount: float = SMOOTH_AMOUNT, keep: int = MAX_SOURCES,
+                 lines: Optional[Dict[int, List[int]]] = None) -> Dict[int, Dict[int, float]]:
     """Each paired vertex takes part of its neighbours' sources: a step between neighbours in the MetaHuman's motion
-    would show as a crease on a head of coarser wires. `fixed` vertices (the lines themselves) stay as they are."""
+    would show as a crease on a head of coarser wires. `fixed` vertices (the lines themselves) stay as they are, or
+    with `lines` (their neighbours on their own line) take part of those only: a lip line stays on its lip, smoothed
+    along it, so the MetaHuman's own small bumps there (its cupid's bow) do not dent smoother lips."""
+    lines = lines or {}
     current = paired
     for _ in range(rounds):
         following: Dict[int, Dict[int, float]] = {}
         for v, own in current.items():
-            if fixed[v]:
+            if fixed[v] and v not in lines:
                 following[v] = own
                 continue
-            others = [current[n] for n in around[v] if n in current]
+            others = [current[n] for n in (lines[v] if fixed[v] else around[v]) if n in current]
             if not others:
                 following[v] = own
                 continue
@@ -249,8 +265,9 @@ def pair(target: Zones, source: Zones, reach: float) -> Dict[int, Tuple[List[int
     return out
 
 
-def rings_of(points: dict, target_points, source_points) -> List[Tuple[Ring, Ring]]:
-    """(your ring, MetaHuman ring) for each closed line picked: mouth, left eye, right eye."""
+def rings_of(points: dict, target_points, source_points, crease: float = 0.0) -> List[Tuple[Ring, Ring]]:
+    """(your ring, MetaHuman ring) for each closed line picked: mouth, left eye, right eye. `crease`: how far into
+    the MetaHuman's lip crease your mouth's corner pairs (CORNER_CREASE)."""
     lines = points.get("lines", {})
     target_points = np.asarray(target_points, float)
     source_points = np.asarray(source_points, float)
@@ -263,9 +280,10 @@ def rings_of(points: dict, target_points, source_points) -> List[Tuple[Ring, Rin
         if up in lines and low in lines:
             lip = up in mp.LIP_LINES
             name = "mouth" if lip else "eye"
-            # a corner of your mouth moves like the corner of the MetaHuman's opening, not like the end of its crease
-            # (there its upper and lower lip are one line, and yours would stay stuck together that far)
-            mh_up, mh_low = mp.opening_of(mp.METAHUMAN_LINES[up], mp.METAHUMAN_LINES[low])
+            # a corner of your mouth moves like the corner of the MetaHuman's opening, or a little way into its crease,
+            # not like the end of the crease (there its upper and lower lip are one line, and yours would stay stuck
+            # together that far)
+            mh_up, mh_low = mp.opening_of(mp.METAHUMAN_LINES[up], mp.METAHUMAN_LINES[low], crease if lip else 0.0)
             out.append((Ring(name, list(lines[up]["vertices"]), list(lines[low]["vertices"]), target_mid if lip else None),
                         Ring(name, mh_up, mh_low, source_mid if lip else None)))
     return out
@@ -284,7 +302,8 @@ def correspondence(points: dict, target_points, target_edges: np.ndarray, source
     counts = []
     joined_all: Dict[int, Dict[int, float]] = {}
     fixed = np.zeros(len(target_points), bool)
-    for mine, theirs in rings_of(points, target_points, source_points):
+    lip_lines: Dict[int, List[int]] = {}
+    for mine, theirs in rings_of(points, target_points, source_points, CORNER_CREASE):
         target = zones(target_points, target_edges, mine)
         source = zones(source_points, source_edges, theirs)
         reach = REACH[mine.name] * source.length
@@ -302,10 +321,15 @@ def correspondence(points: dict, target_points, target_edges: np.ndarray, source
                     joined[int(v)] = joined.get(int(v), 0.0) + float(w) * mix
             joined_all[t] = joined
         fixed[list(mine.upper) + list(mine.lower)] = True
+        if mine.name == "mouth":
+            for chain in (mine.upper, mine.lower):
+                for a, b in zip(chain[:-1], chain[1:]):
+                    lip_lines.setdefault(int(a), []).append(int(b))
+                    lip_lines.setdefault(int(b), []).append(int(a))
         counts.append(f"{mine.name}: {len(paired)} of yours ({int(target.inside.sum())} inside)")
     if joined_all:
         around = _neighbours(len(target_points), target_edges)
-        for t, joined in smooth_pairs(joined_all, around, fixed).items():
+        for t, joined in smooth_pairs(joined_all, around, fixed, lines=lip_lines).items():
             out[t] = (tuple(joined), tuple(joined.values()))
     if counts:
         log("lines: " + ", ".join(counts))

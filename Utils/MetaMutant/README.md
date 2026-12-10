@@ -60,6 +60,13 @@ Then the four steps, top to bottom (the next one is lit):
 **Face + board view** (on the green panel at the end) turns Maya's viewport into two panels: your face on the left, the
 face board on the right, each through its own camera (`metaMutant_faceCam`, `metaMutant_boardCam`). **One view** goes back.
 
+**Rig selected meshes** (same panel) puts the face rig on your own meshes too: the body the head was cut from, brows,
+lashes. Select them with the face board at rest and press it. Each is bound to the joints of `<your head>_MH` with its
+weights and blendshapes (at the scene's size: the rig is built at the DNA's), full up to 1 cm from the head and fading
+out by 10 cm (`mm_maya.FOLLOW_FULL`, `FOLLOW_REACH`); the neck and head joints take what the face gives up. Where a
+mesh has the head's own shape it moves exactly as `<your head>_MH`, which is then hidden. A mesh with a skin of its own
+is left as it is. Ctrl+Z undoes it. From a script: `mm_maya.follow_face("Head_MH", ["Body", "brows"])`.
+
 **Check** on the face board beside your head: drag `CTRL_C_jaw` down (the jaw opens, lower teeth and
 tongue follow), `CTRL_L_eye` / `CTRL_R_eye` (the eyes turn), the brow and mouth controls (your head
 follows, eyes and teeth stay put).
@@ -102,17 +109,21 @@ between surfaces: lips stay stuck across an open mouth, lids crumple. So with li
 gets coordinates on both heads (`mm_zones.py`): outside or inside the closed line, upper or lower, how far along it,
 how far from it along the surface. A vertex of your head takes its skin weights and blendshapes from the MetaHuman points
 with the same coordinates. The whole inside of the mouth and sockets goes this way; on the skin it blends back into
-closest point away from the line. At the mouth, your line pairs only with the part of the MetaHuman's where its lips really
-part: further out its upper and lower line are one crease of skin, and your lips would stay stuck together that far. The same zones lock TopoTransfer's regions, so nothing else has to be picked.
+closest point away from the line. At the mouth, your line pairs with the part of the MetaHuman's where its lips really
+part and half of the crease beside it (`mm_zones.CORNER_CREASE`): further out its upper and lower line are one crease of
+skin. All of the crease would keep your lips stuck together that far; none of it, and your corners open as wide as the
+lips. Half seals them into a soft corner. Each lip line's own vertices smooth only with their neighbours on that line. The same zones lock TopoTransfer's regions, so nothing else has to be picked.
 
 Then, with the rig moving, Apply corrects what depends on your head's proportions (`mm_fixes.py`, needs the face board):
 
 | Setting | What it does |
 | --- | --- |
 | `close_eyelids` | in the blink pose, measures what your lids still lack to meet as the MetaHuman's do, with the upper riding slightly over the lower and the lids kept out of your eye meshes. Stored as a blendShape target per eye (`mmFix_lidClose_L/R`) driven by the MetaHuman's `eye_blink_L/R` |
-| `fit_teeth` | teeth modelled close behind the lips come through them when the lips press back. Moves the rigged copy (`<teeth>_MH`) back, both arches alike so the bite stays, as little as keeps it behind the skin seen from the front in the mouth's poses. What still comes through the cheeks when the jaw opens, it narrows. It logs by how much. Your own teeth mesh is not touched |
+| `fit_teeth` | teeth modelled close behind the lips come through them when the lips press back. Moves the rigged copy (`<teeth>_MH`) back, both arches alike so the bite stays, as little as keeps it behind the skin seen from the front in the mouth's poses. What still comes through the cheeks when the jaw opens, or sinks into the lips from inside, it narrows. It logs by how much. Your own teeth mesh is not touched |
+| `tuck_mouth` | behind the lip corners your head can be thinner than the MetaHuman's: when a corner pulls back, the inside of the mouth shows through the skin. Moves those inside vertices back, as little as keeps them behind the skin in the corners' poses. One blendShape target per side (`mmFix_mouthInside_L/R`) driven by that side's `cornerPull`, `dimple` and `sharpCornerPull` |
+| `lift_tongue` | the MetaHuman's tongue comes out forward and down. Under a fuller lower lip it goes through the lip and shows on the chin. Turns the tongue up about its root as it comes out, as little as brings it out between the lips, the more the wider the jaw. One target of the joints' driver (`mmFix_tongueOut`), driven by `CTRL_C_tongue_inOut` and `CTRL_C_jaw`, so every mesh on the tongue's joints follows |
 
-Both are on by default; set them in `<work>/meta_mutant.json`.
+All are on by default; set them in `<work>/meta_mutant.json`.
 
 Measured on a stylised head (Ada fitted onto it, picks made carefully, face board poses):
 
@@ -130,7 +141,7 @@ Measured on a stylised head (Ada fitted onto it, picks made carefully, face boar
 | You pick | Meta Mutant |
 | --- | --- |
 | **Eyes**: eye meshes, eye + cornea, or faces of the head | every picked vertex is split into two eyes by position; each MetaHuman eyeball is moved and scaled onto the nearer one (sphere fit of the back half: the iris dent and the cornea's bulge are in front); `FACIAL_L/R_Eye` and the lid pivots move onto the centre of your eye, and the rig's small translations of the eye joint are removed, so the eye turns about its centre; the eye shell and eye edge follow; your eye vertices are weighted like the MetaHuman eyeball |
-| **Teeth**: teeth, gums, tongue — meshes or faces | each connected piece goes whole to the upper or lower arch, by height (a piece as long as the arches, narrower and in the middle, is the tongue). Each MetaHuman arch is moved and scaled onto yours, the teeth joints and the tongue follow. Upper teeth follow `FACIAL_C_TeethUpper` and lower teeth `FACIAL_C_TeethLower`, whole; a tongue is weighted like the MetaHuman's. As their own meshes they get the teeth's tongue blendshapes |
+| **Teeth**: teeth, gums, tongue — meshes or faces | each connected piece goes whole to the upper or lower arch, by height (a piece as long as the arches, narrower and in the middle, is the tongue). Each MetaHuman arch is moved and scaled onto yours, the teeth joints and the tongue follow. Upper teeth follow `FACIAL_C_TeethUpper` and lower teeth `FACIAL_C_TeethLower`, whole; a tongue is weighted like the MetaHuman's tongue alone, its box laid on yours (tip to tip, underside to underside), so all of it comes out, not only its top. As their own meshes they get the teeth's tongue blendshapes |
 | faces of the head mesh | left out of the TopoTransfer Reference (the fit takes the skin, not the eyeballs) and kept still by the head's blendshapes |
 
 ## Face regions
@@ -231,6 +242,7 @@ w.apply_all()
 * The `writer` backend (no DNACalib) leaves lower LODs in the original shape.
 * Pick Points finds lines by the head looking along +Z, Y up: lines are ordered by X and split at their corners by X.
 * `fit_teeth` only looks at the jaw and smile poses; another expression could still bring the teeth through.
+* `lift_tongue` needs the jaw open: with it shut, a tongue that comes out still goes through the lips.
 * A head whose lip line cannot be picked as one line (no such edge loop) falls back to closest point there.
 * Jaw selection is not there yet: the jaw joint is still the skin-weighted estimate.
 * Teeth picked as faces of the head get the teeth's skin but not the tongue blendshapes (pick them as their own mesh for those).

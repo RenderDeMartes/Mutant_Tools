@@ -77,6 +77,17 @@ class Inside(unittest.TestCase):
         self.assertEqual(z.depth[above_outside], 2.0)
         self.assertEqual(z.depth[above_inside], 1.0)
 
+    def test_beside_a_crease_both_lips_share_the_skin_above_is_upper_and_below_lower(self):
+        at = lambda i, j: j * 13 + i  # noqa: E731
+        crease = [at(1, 6), at(2, 6)]  # the lines run on as one, left of the corner at (3, 6)
+        above, below = at(1, 7), at(1, 5)
+        z = mz.zones(self.p, self.e, mz.Ring("mouth", crease + self.upper, crease + self.lower, None), outside_seed=0)
+        self.assertEqual((z.part[above], z.part[below]), (mz.UPPER, mz.LOWER))
+        self.assertEqual(z.depth[below], 1.0)
+        # an eye's corner is one vertex: there the skin around it stays with the upper lid
+        z = mz.zones(self.p, self.e, mz.Ring("eye", crease + self.upper, crease + self.lower, None), outside_seed=0)
+        self.assertEqual((z.part[above], z.part[below]), (mz.UPPER, mz.UPPER))
+
     def test_the_line_itself_has_no_depth_and_runs_along(self):
         z = mz.zones(self.p, self.e, mz.Ring("mouth", self.upper, self.lower, None), outside_seed=0)
         self.assertTrue(all(z.depth[v] == 0 for v in self.upper + self.lower))
@@ -155,6 +166,16 @@ class Smooth(unittest.TestCase):
         out = mz.smooth_pairs({0: {10: 1.0}, 1: {11: 1.0}}, around, np.array([True, False]), rounds=2, amount=0.5)
         self.assertEqual(out[0], {10: 1.0})
         self.assertGreater(out[1][10], 0.0)
+
+    def test_a_lip_line_smooths_along_itself_only(self):
+        around = [[1], [0, 2, 3], [1], [1]]
+        pairs = {0: {10: 1.0}, 1: {11: 1.0}, 2: {12: 1.0}, 3: {13: 1.0}}
+        lines = {0: [1], 1: [0, 2], 2: [1]}
+        out = mz.smooth_pairs(pairs, around, np.array([True, True, True, False]), rounds=1, amount=0.5, lines=lines)
+        self.assertAlmostEqual(out[1][11], 0.5)
+        self.assertAlmostEqual(out[1][10], 0.25)
+        self.assertNotIn(13, out[1])  # nothing from the skin beside the line
+        self.assertIn(11, out[3])  # the skin still takes from the line
 
     def test_it_keeps_only_the_strongest_sources(self):
         around = [[1, 2, 3], [0], [0], [0]]
