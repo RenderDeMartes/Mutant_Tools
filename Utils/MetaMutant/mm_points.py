@@ -214,7 +214,7 @@ def summary(points: dict, regions: Optional[Dict[str, list]] = None, eyes: Seque
     parts = [f"{len(points.get('guides', {}))} of {len(GUIDES)} points", f"{len(points.get('lines', {}))} of {len(LINES)} lines"]
     picked = sum(1 for v in (regions or {}).values() if v)
     if picked:
-        parts.append(f"{picked} regions")
+        parts.append(f"{picked} region" + ("s" if picked > 1 else ""))
     if eyes:
         parts.append("eyes")
     if teeth:
@@ -292,9 +292,10 @@ def split_ring(ring: Sequence[int], positions) -> Tuple[List[int], List[int]]:
     return oriented(one, p), oriented(other, p)
 
 
-def opening_of(upper: Sequence[int], lower: Sequence[int]) -> Tuple[List[int], List[int]]:
+def opening_of(upper: Sequence[int], lower: Sequence[int], crease: float = 0.0) -> Tuple[List[int], List[int]]:
     """Two lines cut down to where they really part. The MetaHuman's lip lines run on to the mouth corner as one and the
-    same crease of skin, which cannot open: only the part between the last shared vertices is the mouth's opening."""
+    same crease of skin, which cannot open: only the part between the last shared vertices is the mouth's opening.
+    `crease`: the share of each end's crease kept, next to the opening (0: none, 1: all of it)."""
     upper, lower = list(upper), list(lower)
     start = 0
     while start + 1 < min(len(upper), len(lower)) and upper[start + 1] == lower[start + 1]:
@@ -302,6 +303,8 @@ def opening_of(upper: Sequence[int], lower: Sequence[int]) -> Tuple[List[int], L
     end = 0
     while end + 1 < min(len(upper), len(lower)) - start and upper[-2 - end] == lower[-2 - end]:
         end += 1
+    start -= int(round(start * crease))
+    end -= int(round(end * crease))
     return upper[start:len(upper) - end], lower[start:len(lower) - end]
 
 

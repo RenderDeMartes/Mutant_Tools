@@ -407,6 +407,144 @@ def transfer_rig(source_mesh: str, target_mesh: str, blendshapes: bool = True) -
     return out
 
 
+# ----------------------------------------------------------------------------- your own meshes on the face rig
+
+
+#: your own meshes on the head (the body the head came from, brows, lashes): up to FOLLOW_FULL from the rigged head
+#: they move with the face as it does, and the face fades out of them by FOLLOW_REACH (scene units)
+FOLLOW_FULL = 1.0
+FOLLOW_REACH = 10.0
+#: the joints the face fades out of; the others (neck, head) keep what they had and take what the face gave up
+FACE_JOINT_PREFIX = "FACIAL_"
+#: where a vertex weighted only to the face puts what the face gave up
+HEAD_JOINT = "head"
+
+
+def follow_share(distance, full: float = FOLLOW_FULL, reach: float = FOLLOW_REACH):
+    """How much of the face rig a vertex `distance` from the rigged head follows: all of it up to `full`, none from
+    `reach` on, smooth in between. Takes and returns numpy arrays."""
+    import numpy as np
+
+    t = np.clip((np.asarray(distance, float) - full) / max(reach - full, 1e-9), 0.0, 1.0)
+    return 1.0 - t * t * (3.0 - 2.0 * t)
+
+
+def fade_face(weights, face, share, fallback: int):
+    """Skin weights (vertices x joints) where the face joints (`face`, a mask over the joints) keep only `share` (per
+    vertex) of what they hold. What they give up goes to the vertex's other joints in proportion, or to joint
+    `fallback` when it has none. Each row keeps its sum."""
+    import numpy as np
+
+    w = np.array(weights, float)
+    face = np.asarray(face, bool)
+    share = np.asarray(share, float)
+    lost = w[:, face].sum(1) * (1.0 - share)
+    w[:, face] *= share[:, None]
+    other = np.flatnonzero(~face)
+    rest = w[:, other].sum(1)
+    has = rest > 0
+    w[np.ix_(has, other)] *= (1.0 + lost[has] / rest[has])[:, None]
+    w[~has, fallback] += lost[~has]
+    return w
+
+
+def _shape_path(mesh: str):
+    import maya.api.OpenMaya as om  # type: ignore
+
+    sel = om.MSelectionList()
+    sel.add(mesh)
+    path = sel.getDagPath(0)
+    path.extendToShape()
+    return path
+
+
+def scene_scale(rigged: str):
+    """(3 x 3, posed): the linear map from the rigged head's rest shape, built at the DNA's size, to where the rig shows
+    it in the scene, and how far its points are off that map. Off by more than a hair means the face is posed."""
+    import maya.api.OpenMaya as om  # type: ignore
+    import numpy as np
+
+    orig = cmds.deformableShape(rigged, originalGeometry=True)[0].split(".")[0]
+    sel = om.MSelectionList()
+    sel.add(orig)
+    rest = np.array(om.MFnMesh(sel.getDependNode(0)).getPoints())[:, :3]
+    now = np.array(om.MFnMesh(_shape_path(rigged)).getPoints(om.MSpace.kWorld))[:, :3]
+    a = np.c_[rest, np.ones(len(rest))]
+    fit = np.linalg.lstsq(a, now, rcond=None)[0]
+    return fit[:3], float(np.abs(a @ fit - now).max())
+
+
+def follow_face(rigged: str, meshes: Sequence[str], full: float = FOLLOW_FULL, reach: float = FOLLOW_REACH,
+                log=print) -> List[str]:
+    """
+    Your own meshes on the face rig of `rigged` (<head>_MH): the body the head was cut from, brows, lashes. Each is
+    bound to the same joints with the head's weights and gets its blendshapes, all of it where the mesh is on or near
+    the head, fading out by `reach` (the neck and head joints carry the rest). Where a mesh has the head's own shape
+    it moves exactly as the head. Run it with the face board at rest; running it again on a mesh makes it again.
+    A mesh with a skin of its own is left as it is. Returns the meshes done.
+    """
+    _require_maya()
+    import maya.api.OpenMaya as om  # type: ignore
+    import numpy as np
+
+    if not cmds.objExists(rigged) or not _skin_cluster(rigged):
+        raise RuntimeError(f"{rigged} is not there or has no skin: apply the rig to your head first")
+    scale, off = scene_scale(rigged)
+    if off > 1e-3 * max(float(np.abs(scale).max()), 1.0):
+        raise RuntimeError(f"{rigged} is posed: put the face board at rest (all controls at 0, or a frame with no pose) "
+                           "and try again")
+    head = _shape_path(rigged)
+    near = om.MMeshIntersector()
+    near.create(head.node(), head.inclusiveMatrix())
+    to_world = head.inclusiveMatrix()
+    head_count = om.MFnMesh(head).numVertices
+    touch = 1e-2  # this close (scene units) a vertex is on the head
+    done: List[str] = []
+    for mesh in meshes:
+        short = mesh.split("|")[-1]
+        own = _skin_cluster(mesh)
+        if own and not own.startswith(short + "_skinCluster"):
+            log(f"{mesh} has a skin of its own ({own}): left as it is. Unbind it first to put it on the face rig.")
+            continue
+        # made here before: made again
+        old = [b for b in cmds.ls(cmds.listHistory(mesh, pruneDagObjects=True) or [], type="blendShape")
+               if b.startswith(short + "_blendShapes")]
+        if old:
+            cmds.delete(old)
+        if own:
+            cmds.skinCluster(mesh, edit=True, unbind=True)
+        path = _shape_path(mesh)
+        far = np.array([p.distanceTo(om.MPoint(near.getClosestPoint(p).point) * to_world)
+                        for p in om.MFnMesh(path).getPoints(om.MSpace.kWorld)])
+        share = follow_share(far, full, reach)
+        # skin: the head's weights, the face joints fading out away from the head
+        transfer_skin(rigged, mesh)
+        names, w, (fn, skin_path, comp) = _skin_weights(mesh)
+        face = np.array([n.startswith(FACE_JOINT_PREFIX) for n in names])
+        fallback = names.index(HEAD_JOINT) if HEAD_JOINT in names else int(np.flatnonzero(~face)[0])
+        w = fade_face(w, face, share, fallback)
+        fn.setWeights(skin_path, comp, om.MIntArray(list(range(len(names)))), om.MDoubleArray(w.ravel().tolist()), False)
+        # blendshapes: the head's, at the scene's size (the rig is built at the DNA's) and in this mesh's own space,
+        # fading out the same way
+        inverse = path.inclusiveMatrixInverse()
+        to_mesh = scale @ np.array([inverse[i] for i in range(16)], float).reshape(4, 4)[:3, :3]
+        shapes = transfer_blendshapes(rigged, mesh, keep_still=np.flatnonzero(share <= 0).tolist(), log=log)
+        for i in (cmds.getAttr(shapes + ".weight", multiIndices=True) or []) if shapes else []:
+            item = f"{shapes}.inputTarget[0].inputTargetGroup[{i}].inputTargetItem[6000]"
+            ids = _component_ids(cmds.getAttr(item + ".inputComponentsTarget") or [])
+            if ids:
+                d = np.array(cmds.getAttr(item + ".inputPointsTarget"))[:, :3] @ to_mesh * share[ids, None]
+                cmds.setAttr(item + ".inputPointsTarget", len(d), *[(x, y, z, 1.0) for x, y, z in d.tolist()], type="pointArray")
+        on_head = int((far < touch).sum())
+        moving = int((share > 0).sum()) - on_head
+        log(f"{mesh}: on the face rig. {on_head} vertices on the head, {moving} near it, {len(far) - on_head - moving} too far to move")
+        done.append(mesh)
+        if on_head >= 0.9 * head_count and cmds.getAttr(rigged + ".visibility"):
+            cmds.hide(rigged)  # the same face twice, one on the other, flickers
+            log(f"{rigged} hidden: {mesh} has the whole face and moves as it does")
+    return done
+
+
 # ----------------------------------------------------------------------------- eyes, teeth and tongue
 
 
@@ -536,6 +674,38 @@ def copy_part_skin(source_mesh: str, target_mesh: str, vertex_ids: Sequence[int]
         cmds.copySkinWeights(noMirror=True, surfaceAssociation="closestPoint", influenceAssociation=["oneToOne", "name"], normalize=True)
     finally:
         cmds.select(sel, replace=True) if sel else cmds.select(clear=True)
+
+
+def copy_tongue_skin(source_mesh: str, target_mesh: str, vertex_ids: Sequence[int]) -> int:
+    """Weights of a tongue (`vertex_ids` of the target) from the MetaHuman's tongue alone, its box laid onto yours
+    (core.box_pairs): tip to tip, underside to underside. Closest point against the whole teeth mesh weights the underside
+    of a tongue that sits lower than the MetaHuman's to its gums, and only the top of it comes out. Returns how many
+    tongue vertices the source has (0: none, nothing changed)."""
+    import maya.api.OpenMaya as om  # type: ignore
+
+    _require_maya()
+    ids = list(vertex_ids)
+    if not ids or not _skin_cluster(source_mesh) or not _skin_cluster(target_mesh):
+        return 0
+    source_names, source_weights, _ = _skin_weights(source_mesh)
+    tongue = core.tongue_of(source_weights, source_names)
+    if len(tongue) < core.TONGUE_NEIGHBOURS:
+        return 0
+    target_sc = _skin_cluster(target_mesh)
+    have = set(cmds.skinCluster(target_sc, q=True, influence=True))
+    missing = [j for j in source_names if j not in have]
+    if missing:
+        cmds.skinCluster(target_sc, edit=True, addInfluence=missing, weight=0.0)
+    names, weights, (fn, path, obj) = _skin_weights(target_mesh)
+    source_points, target_points = mesh_points(source_mesh), mesh_points(target_mesh)
+    columns = [names.index(n) for n in source_names]
+    for row, near in zip(ids, core.box_pairs([target_points[i] for i in ids], [source_points[i] for i in tongue])):
+        weights[row] = 0.0
+        for at, share in near:
+            weights[row, columns] += share * source_weights[tongue[at]]
+    weights[ids] /= weights[ids].sum(1, keepdims=True)
+    fn.setWeights(path, obj, om.MIntArray(list(range(len(names)))), om.MDoubleArray(weights.ravel().tolist()), False)
+    return len(tongue)
 
 
 def export_head_without(mesh: str, vertex_ids: Sequence[int], path: str) -> Optional[List[int]]:

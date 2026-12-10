@@ -41,6 +41,8 @@ FACE_CAMERA = "metaMutant_faceCam"
 _view_before: Dict[str, dict] = globals().get("_view_before", {})
 REGIONS = ("brow", "eye", "eyelashes", "ear", "nose", "mouth", "jaw", "teeth", "tongue", "neck")
 COLORS = {"L": 6, "R": 13, "C": 17}  # Maya index colours: blue, red, yellow
+#: Epic's board has one control for both eyes, which Epic's own rig wires outside the DNA
+BOTH_EYES = "CTRL_C_eye"
 
 
 def _maya():
@@ -305,6 +307,35 @@ def _range_curve(net: _Net, name: str, rows: List[Tuple[float, float, float, flo
     for x in sorted(keys):
         cmds.setKeyframe(curve, float=x, value=keys[x], inTangentType="linear", outTangentType="linear")
     return curve
+
+
+def link_both_eyes(beh, plugs: Dict[int, str], net: _Net) -> int:
+    """BOTH_EYES (on Epic's board, not in the DNA) moves both eyes: its tx / ty add to each eye's own, kept within
+    their range. Changes `plugs` in place; returns the number of eye channels it reaches."""
+    cmds = _maya()
+    names = [str(n) for n in beh["gui_names"]]
+    ranges = gui_ranges(beh)
+    linked = 0
+    for axis in ("tx", "ty"):
+        both = f"{BOTH_EYES}.{axis}"
+        if both in names or not cmds.objExists(both):
+            continue  # in the DNA it is a control like any other
+        for sd in ("L", "R"):
+            name = f"CTRL_{sd}_eye.{axis}"
+            i = names.index(name) if name in names else -1
+            if i not in plugs:
+                continue
+            total = net.node("plusMinusAverage", f"mmFace_{sd}_eye_{axis}_withBoth")
+            cmds.connectAttr(plugs[i], total + ".input1D[0]")
+            cmds.connectAttr(both, total + ".input1D[1]")
+            clamp = net.node("clamp", f"mmFace_{sd}_eye_{axis}_both")
+            lo, hi = ranges.get(i, (-1.0, 1.0))
+            cmds.setAttr(clamp + ".minR", lo)
+            cmds.setAttr(clamp + ".maxR", hi)
+            cmds.connectAttr(total + ".output1D", clamp + ".inputR")
+            plugs[i] = clamp + ".outputR"
+            linked += 1
+    return linked
 
 
 def build_controls(beh, plugs: Dict[int, str], net: _Net) -> Dict[int, str]:
@@ -637,6 +668,8 @@ def build(dna_path: str, head: str = "", log: Callable[[str], None] = print, epi
     else:
         flips = directions(r, beh)
         plugs = build_board(beh, log, flips)
+    if link_both_eyes(beh, plugs, net):
+        log(f"face board: {BOTH_EYES} moves both eyes, on top of each eye's own control")
     controls = build_controls(beh, plugs, net)
     driven = build_joint_driver(beh, controls, net, mm_rig.ROOT)
     shapes = build_shape_links(beh, controls)

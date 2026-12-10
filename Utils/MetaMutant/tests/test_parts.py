@@ -106,6 +106,26 @@ class TestTeethParts(unittest.TestCase):
         skin = [[(0, 1.0)], [(0, 0.6), (1, 0.4)], [(1, 1.0)], [(2, 1.0)]]
         self.assertEqual(core.mh_teeth_arches(skin, names), ([0, 1], [2, 3], [0], [2]))
 
+    def test_the_metahuman_tongue_is_what_its_tongue_joints_hold(self):
+        names = ["FACIAL_C_TeethLower", "FACIAL_C_Tongue1", "FACIAL_L_TongueSide2"]
+        weights = [[1.0, 0.0, 0.0], [0.6, 0.4, 0.0], [0.5, 0.2, 0.3], [0.0, 0.0, 1.0]]
+        self.assertEqual(core.tongue_of(weights, names), [2, 3])
+        self.assertEqual(core.tongue_of(weights, ["a", "b", "c"]), [])
+
+    def test_a_smaller_lower_tongue_pairs_tip_to_tip_and_underside_to_underside(self):
+        # the MetaHuman's tongue: a box 4 wide, 2 high, 6 long; yours half its size, lower and further back
+        theirs = box((0, 10, 5), (4, 2, 6))
+        yours = box((0, 7, 3), (2, 1, 3))
+        pairs = core.box_pairs(yours, theirs, k=1)
+        for p, near in zip(yours, pairs):
+            (i, share), = near
+            self.assertEqual(share, 1.0)
+            # same corner of its box
+            self.assertEqual([theirs[i][a] > [0, 10, 5][a] for a in range(3)], [p[a] > [0, 7, 3][a] for a in range(3)])
+        shares = [s for _, s in core.box_pairs(yours, theirs)[0]]
+        self.assertAlmostEqual(sum(shares), 1.0)
+        self.assertEqual(shares, sorted(shares, reverse=True))  # the nearer, the more
+
 
 class TestFitParts(unittest.TestCase):
     def test_each_arch_goes_onto_yours(self):
@@ -180,6 +200,33 @@ class TestComponentIds(unittest.TestCase):
 
         self.assertEqual(mm_maya._component_ids(["vtx[3]", "vtx[5:8]", "vtx[0]"]), [3, 5, 6, 7, 8, 0])
         self.assertEqual(mm_maya._component_ids([]), [])
+
+
+class TestFollowFace(unittest.TestCase):
+    """Your own meshes on the face rig: all of the face on the head, none of it far away."""
+
+    def test_a_vertex_follows_the_face_fully_on_the_head_and_not_at_all_far_from_it(self):
+        import mm_maya
+
+        share = mm_maya.follow_share([0.0, 1.0, 5.5, 10.0, 30.0], full=1.0, reach=10.0)
+        self.assertEqual(list(share[:2]), [1.0, 1.0])
+        self.assertAlmostEqual(share[2], 0.5)
+        self.assertEqual(list(share[3:]), [0.0, 0.0])
+        self.assertTrue(all(a >= b for a, b in zip(share, share[1:])))
+
+    def test_what_the_face_joints_give_up_goes_to_the_other_joints_of_the_vertex(self):
+        import mm_maya
+
+        # joints: FACIAL_a, FACIAL_b, neck, head
+        face = [True, True, False, False]
+        weights = [[0.5, 0.3, 0.2, 0.0],   # some neck already: it takes the rest
+                   [0.6, 0.4, 0.0, 0.0],   # face only: the head joint takes it
+                   [0.5, 0.5, 0.0, 0.0]]   # on the head: as it was
+        out = mm_maya.fade_face(weights, face, [0.0, 0.25, 1.0], fallback=3)
+        self.assertEqual([round(x, 6) for x in out[0]], [0.0, 0.0, 1.0, 0.0])
+        self.assertEqual([round(x, 6) for x in out[1]], [0.15, 0.1, 0.0, 0.75])
+        self.assertEqual([round(x, 6) for x in out[2]], [0.5, 0.5, 0.0, 0.0])
+        self.assertTrue(all(abs(sum(row) - 1.0) < 1e-9 for row in out))
 
 
 if __name__ == "__main__":

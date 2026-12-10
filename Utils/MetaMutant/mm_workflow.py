@@ -56,6 +56,10 @@ class Settings:
     close_eyelids: bool = True
     #: narrow the rigged copy of your teeth as far as keeps them inside the skin (needs the face board and the lip lines)
     fit_teeth: bool = True
+    #: the inside of the mouth stays behind the skin when the lip corners pull (needs the face board and the lip lines)
+    tuck_mouth: bool = True
+    #: the tongue turns up as it comes out, so it clears your lower lip (needs the face board, the lip lines and a tongue)
+    lift_tongue: bool = True
     #: optional face regions on your head (mm_regions.REGIONS keys -> faces / vertices): the skin and
     #: blendshapes of each come only from the same region of the MetaHuman (no bleeding between lips)
     regions: Dict[str, List[str]] = field(default_factory=dict)
