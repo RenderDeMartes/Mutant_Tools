@@ -616,51 +616,57 @@ cmds.evalDeferred(change_colors)
     print(code)
     exec(code)
 
-def make_outliner_pretty(*args):
+def _refresh_outliners():
     import maya.mel as mel
-    sel = cmds.ls(sl=True)
-    import random
-    from random import randrange
+    try:
+        mel.eval('AEdagNodeCommonRefreshOutliners();')
+    except RuntimeError:
+        pass
+
+
+def make_outliner_pretty(*args):
+    from random import random
+    # Long names + only nodes that really have the attribute: skips
+    # components, sets, non-DAG nodes and clashing short names
+    # (e.g. 'Mutant_Tools.useOutlinerColor' no longer errors).
+    sel = cmds.ls(sl=True, long=True) or []
     if not sel:
         reset_colors()
+        return
 
-    for i in sel:
-        r = randrange(255)
-        g = randrange(255)
-        b = randrange(255)
-        rand_color = [r, g, b]
-        cmds.select(i)
-        cmds.setAttr ( i + ".useOutlinerColor" , True)
-        cmds.setAttr(i + ".outlinerColor", r/255, g/255, b/255)
+    for node in sel:
+        if not cmds.attributeQuery('useOutlinerColor', node=node, exists=True):
+            continue
+        try:
+            cmds.setAttr(node + '.useOutlinerColor', True)
+            cmds.setAttr(node + '.outlinerColor', random(), random(), random())
+        except RuntimeError as e:
+            cmds.warning('Outliner color skipped on {}: {}'.format(node, e))
 
-    cmds.select(sel)
-    mel.eval('AEdagNodeCommonRefreshOutliners();')
+    _refresh_outliners()
+
 
 def reset_colors():
-    all = cmds.ls('*')
     print('Reseting')
-    for i in all:
+    for node in cmds.ls(long=True) or []:
+        if not cmds.attributeQuery('useOutlinerColor', node=node, exists=True):
+            continue
         try:
-            cmds.setAttr(i + ".useOutlinerColor", False)
-        except:
-            pass
+            cmds.setAttr(node + '.useOutlinerColor', False)
+        except RuntimeError:
+            pass  # locked / referenced
+    _refresh_outliners()
+
 
 def run_screensaver(*args):
-
-    code = """
-######-----------DVD-----------######
-from PySide2 import QtWidgets
-import Mutant_Tools
-from Mutant_Tools.UI.DVD import dvd
-
-try:
-    reload(dvd)
-
-    square_app = dvd.SquareMoveApp()
-    square_app.showFullScreen()
-    QtWidgets.QApplication.instance().exec_()
-
-except Exception as e:
-    print("Error running screensaver: {}".format(e))"""
-    exec(code)
-    print(code)
+    ######-----------DVD-----------######
+    try:
+        from importlib import reload
+    except ImportError:  # Python 2 (Maya 2020 and older)
+        pass
+    try:
+        from Mutant_Tools.UI.DVD import dvd
+        reload(dvd)
+        dvd.run()
+    except Exception as e:
+        cmds.warning('Error running screensaver: {}'.format(e))
