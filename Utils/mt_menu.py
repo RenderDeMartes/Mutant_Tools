@@ -617,11 +617,16 @@ cmds.evalDeferred(change_colors)
     exec(code)
 
 def _refresh_outliners():
-    import maya.mel as mel
-    try:
-        mel.eval('AEdagNodeCommonRefreshOutliners();')
-    except RuntimeError:
-        pass
+    # AEdagNodeCommonRefreshOutliners only exists once the Attribute Editor
+    # has loaded it, so repaint every outliner editor directly instead.
+    for panel in cmds.getPanel(type='outlinerPanel') or []:
+        editor = cmds.outlinerPanel(panel, q=True, outlinerEditor=True)
+        if editor:
+            cmds.outlinerEditor(editor, e=True, refresh=True)
+
+
+def _has_outliner_color(node):
+    return cmds.attributeQuery('useOutlinerColor', node=node, exists=True)
 
 
 def make_outliner_pretty(*args):
@@ -631,11 +636,18 @@ def make_outliner_pretty(*args):
     # (e.g. 'Mutant_Tools.useOutlinerColor' no longer errors).
     sel = cmds.ls(sl=True, long=True) or []
     if not sel:
-        reset_colors()
-        return
+        # Nothing selected: toggle. Reset if anything is colored,
+        # otherwise color every top-level node (default cameras skipped).
+        colored = [n for n in cmds.ls(long=True) or []
+                   if _has_outliner_color(n) and cmds.getAttr(n + '.useOutlinerColor')]
+        if colored:
+            reset_colors()
+            return
+        cameras = set(cmds.ls(['|persp', '|top', '|front', '|side'], long=True) or [])
+        sel = [n for n in cmds.ls(assemblies=True, long=True) or [] if n not in cameras]
 
     for node in sel:
-        if not cmds.attributeQuery('useOutlinerColor', node=node, exists=True):
+        if not _has_outliner_color(node):
             continue
         try:
             cmds.setAttr(node + '.useOutlinerColor', True)
@@ -649,7 +661,7 @@ def make_outliner_pretty(*args):
 def reset_colors():
     print('Reseting')
     for node in cmds.ls(long=True) or []:
-        if not cmds.attributeQuery('useOutlinerColor', node=node, exists=True):
+        if not _has_outliner_color(node):
             continue
         try:
             cmds.setAttr(node + '.useOutlinerColor', False)
