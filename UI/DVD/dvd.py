@@ -1,91 +1,140 @@
+"""DVD screensaver: the Mutant Tools logo bouncing around the screen.
+
+Works on any Maya: PySide6 (Maya 2025+) or PySide2 (Maya 2017-2024).
+Press any key or click anywhere to close it.
+"""
 from __future__ import absolute_import, division
-from PySide2 import QtWidgets, QtGui, QtCore
 
 import os
-from pathlib import Path
 
-# QT WIndow!
-PATH = os.path.dirname(__file__)
-PATH = Path(PATH)
-PATH_PARTS = PATH.parts[:-2]
-FOLDER=''
-for f in PATH_PARTS:
-	FOLDER = os.path.join(FOLDER, f)
+try:
+    from PySide6 import QtWidgets, QtGui, QtCore
+except ImportError:
+    from PySide2 import QtWidgets, QtGui, QtCore
 
+# Mutant_Tools/Icons (this file lives in Mutant_Tools/UI/DVD)
+FOLDER = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 IconsPath = os.path.join(FOLDER, 'Icons')
+LOGO = os.path.join(IconsPath, 'LogoWhite03.png')
+
+SPEED = 3          # pixels per frame
+SCALE = 0.5        # logo scale
+FRAME_MS = 16      # ~60 fps
+
+# Module level reference so the window is not garbage collected once
+# run() returns (there is no blocking event loop inside Maya).
+_instance = None
+
+
+def _screen_geometry():
+    """Geometry of the screen under the mouse (Qt5 and Qt6)."""
+    screen = None
+    if hasattr(QtGui.QGuiApplication, 'screenAt'):
+        screen = QtGui.QGuiApplication.screenAt(QtGui.QCursor.pos())
+    if screen is None:
+        screen = QtGui.QGuiApplication.primaryScreen()
+    return screen.geometry()
+
+
+def _logo_pixmap():
+    pixmap = QtGui.QPixmap(LOGO)
+    if pixmap.isNull():
+        # Fallback so it still works if the icon is missing
+        pixmap = QtGui.QPixmap(300, 120)
+        pixmap.fill(QtCore.Qt.transparent)
+        painter = QtGui.QPainter(pixmap)
+        painter.setPen(QtGui.QColor('white'))
+        font = painter.font()
+        font.setPointSize(32)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.drawText(pixmap.rect(), QtCore.Qt.AlignCenter, 'MUTANT')
+        painter.end()
+        return pixmap
+    return pixmap.scaledToWidth(int(pixmap.width() * SCALE),
+                                QtCore.Qt.SmoothTransformation)
+
 
 class SquareMoveApp(QtWidgets.QWidget):
-	def __init__(self):
-		super(SquareMoveApp, self).__init__()
+    def __init__(self, parent=None):
+        super(SquareMoveApp, self).__init__(parent)
 
-		# Set the window flags
-		self.setWindowFlags(QtCore.Qt.FramelessWindowHint)
-		self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
+        self.setWindowFlags(QtCore.Qt.FramelessWindowHint |
+                            QtCore.Qt.WindowStaysOnTopHint |
+                            QtCore.Qt.Tool)
+        self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
+        self.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        self.setFocusPolicy(QtCore.Qt.StrongFocus)
+        self.setCursor(QtCore.Qt.BlankCursor)
 
-		# Set the window to full screen
-		screen = QtWidgets.QDesktopWidget().screenGeometry()
-		self.setGeometry(screen)
+        screen = _screen_geometry()
+        self.setGeometry(screen)
 
-		# Create a QGraphicsScene
-		self.scene = QtWidgets.QGraphicsScene(self)
-		self.scene.setSceneRect(0, 0, screen.width(), screen.height())
+        self.pixmap = _logo_pixmap()
+        self.pos_x = 0.0
+        self.pos_y = 0.0
+        self.dx = SPEED
+        self.dy = SPEED
 
-		# Load and create a QPixmap from the image file
-		image_path = os.path.join(IconsPath, 'LogoWhite03.png')  # Replace with your image path
-		original_pixmap = QtGui.QPixmap(image_path)
+        self.timer = QtCore.QTimer(self)
+        self.timer.timeout.connect(self.moveSquare)
+        self.timer.start(FRAME_MS)
 
-		# Set the fixed scale factor for the logo
-		scale_factor = 0.5  # Replace with your desired scale factor
+    # --- animation ---------------------------------------------------
+    def moveSquare(self):
+        max_x = max(self.width() - self.pixmap.width(), 0)
+        max_y = max(self.height() - self.pixmap.height(), 0)
 
-		# Scale the original pixmap to the desired size
-		scaled_pixmap = original_pixmap.scaledToWidth(original_pixmap.width() * scale_factor)
+        self.pos_x += self.dx
+        self.pos_y += self.dy
 
-		# Create a QGraphicsPixmapItem representing the square with the image
-		self.square = QtWidgets.QGraphicsPixmapItem(scaled_pixmap)
-		self.square.setPos(0, 0)  # Set initial position
+        # Clamp + bounce so the logo never gets stuck outside the edges
+        if self.pos_x <= 0 or self.pos_x >= max_x:
+            self.pos_x = min(max(self.pos_x, 0), max_x)
+            self.dx = -self.dx
+        if self.pos_y <= 0 or self.pos_y >= max_y:
+            self.pos_y = min(max(self.pos_y, 0), max_y)
+            self.dy = -self.dy
 
-		# Add the square to the scene
-		self.scene.addItem(self.square)
+        self.update()
 
-		# Create a QGraphicsView to display the scene
-		self.view = QtWidgets.QGraphicsView(self.scene, self)
-		self.view.setGeometry(0, 0, screen.width(), screen.height())
-		self.view.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-		self.view.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+    def paintEvent(self, event):
+        painter = QtGui.QPainter(self)
+        # Almost transparent fill so clicks land on this window
+        painter.fillRect(self.rect(), QtGui.QColor(0, 0, 0, 1))
+        painter.drawPixmap(int(self.pos_x), int(self.pos_y), self.pixmap)
+        painter.end()
 
-		# Set up initial direction
-		self.direction = QtCore.QPointF(2, 2)
+    # --- close on any input -----------------------------------------
+    def keyPressEvent(self, event):
+        self.close()
 
-		# Set up a timer to move the square
-		self.timer = QtCore.QTimer(self)
-		self.timer.timeout.connect(self.moveSquare)
-		self.timer.start(16)  # Update every 16 milliseconds (about 60 frames per second)
+    def mousePressEvent(self, event):
+        self.close()
 
-	def moveSquare(self):
-		# Move the square with the current direction
-		current_pos = self.square.pos()
-		new_pos = current_pos + self.direction
-		self.square.setPos(new_pos)
+    def closeEvent(self, event):
+        global _instance
+        self.timer.stop()
+        _instance = None
+        super(SquareMoveApp, self).closeEvent(event)
 
-		# Check if the square hits the edges of the screen
-		if new_pos.x() < 0 or new_pos.x() + self.square.pixmap().width() > self.view.width():
-			self.direction.setX(-self.direction.x())  # Reverse the x-direction
 
-		if new_pos.y() < 0 or new_pos.y() + self.square.pixmap().height() > self.view.height():
-			self.direction.setY(-self.direction.y())  # Reverse the y-direction
+def run():
+    """Open (or restart) the screensaver."""
+    global _instance
+    if _instance is not None:
+        try:
+            _instance.close()
+        except RuntimeError:
+            pass  # C++ object already deleted
+    _instance = SquareMoveApp()
+    _instance.show()
+    _instance.raise_()
+    _instance.activateWindow()
+    _instance.setFocus()
+    return _instance
+
 
 if __name__ == "__main__":
-	# Check if the window already exists and close it
-	try:
-		square_app.close()
-	except NameError:
-		pass
-
-	print('DVD')
-
-	# Create and show the SquareMoveApp window
-	square_app = SquareMoveApp()
-	square_app.showFullScreen()  # Show the window in full screen
-
-	# Execute the application
-	QtWidgets.QApplication.instance().exec_()
+    print('DVD')
+    run()

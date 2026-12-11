@@ -616,51 +616,69 @@ cmds.evalDeferred(change_colors)
     print(code)
     exec(code)
 
+def _refresh_outliners():
+    # AEdagNodeCommonRefreshOutliners only exists once the Attribute Editor
+    # has loaded it, so repaint every outliner editor directly instead.
+    for panel in cmds.getPanel(type='outlinerPanel') or []:
+        editor = cmds.outlinerPanel(panel, q=True, outlinerEditor=True)
+        if editor:
+            cmds.outlinerEditor(editor, e=True, refresh=True)
+
+
+def _has_outliner_color(node):
+    return cmds.attributeQuery('useOutlinerColor', node=node, exists=True)
+
+
 def make_outliner_pretty(*args):
-    import maya.mel as mel
-    sel = cmds.ls(sl=True)
-    import random
-    from random import randrange
+    from random import random
+    # Long names + only nodes that really have the attribute: skips
+    # components, sets, non-DAG nodes and clashing short names
+    # (e.g. 'Mutant_Tools.useOutlinerColor' no longer errors).
+    sel = cmds.ls(sl=True, long=True) or []
     if not sel:
-        reset_colors()
+        # Nothing selected: toggle. Reset if anything is colored,
+        # otherwise color every top-level node (default cameras skipped).
+        colored = [n for n in cmds.ls(long=True) or []
+                   if _has_outliner_color(n) and cmds.getAttr(n + '.useOutlinerColor')]
+        if colored:
+            reset_colors()
+            return
+        cameras = set(cmds.ls(['|persp', '|top', '|front', '|side'], long=True) or [])
+        sel = [n for n in cmds.ls(assemblies=True, long=True) or [] if n not in cameras]
 
-    for i in sel:
-        r = randrange(255)
-        g = randrange(255)
-        b = randrange(255)
-        rand_color = [r, g, b]
-        cmds.select(i)
-        cmds.setAttr ( i + ".useOutlinerColor" , True)
-        cmds.setAttr(i + ".outlinerColor", r/255, g/255, b/255)
+    for node in sel:
+        if not _has_outliner_color(node):
+            continue
+        try:
+            cmds.setAttr(node + '.useOutlinerColor', True)
+            cmds.setAttr(node + '.outlinerColor', random(), random(), random())
+        except RuntimeError as e:
+            cmds.warning('Outliner color skipped on {}: {}'.format(node, e))
 
-    cmds.select(sel)
-    mel.eval('AEdagNodeCommonRefreshOutliners();')
+    _refresh_outliners()
+
 
 def reset_colors():
-    all = cmds.ls('*')
     print('Reseting')
-    for i in all:
+    for node in cmds.ls(long=True) or []:
+        if not _has_outliner_color(node):
+            continue
         try:
-            cmds.setAttr(i + ".useOutlinerColor", False)
-        except:
-            pass
+            cmds.setAttr(node + '.useOutlinerColor', False)
+        except RuntimeError:
+            pass  # locked / referenced
+    _refresh_outliners()
+
 
 def run_screensaver(*args):
-
-    code = """
-######-----------DVD-----------######
-from PySide2 import QtWidgets
-import Mutant_Tools
-from Mutant_Tools.UI.DVD import dvd
-
-try:
-    reload(dvd)
-
-    square_app = dvd.SquareMoveApp()
-    square_app.showFullScreen()
-    QtWidgets.QApplication.instance().exec_()
-
-except Exception as e:
-    print("Error running screensaver: {}".format(e))"""
-    exec(code)
-    print(code)
+    ######-----------DVD-----------######
+    try:
+        from importlib import reload
+    except ImportError:  # Python 2 (Maya 2020 and older)
+        pass
+    try:
+        from Mutant_Tools.UI.DVD import dvd
+        reload(dvd)
+        dvd.run()
+    except Exception as e:
+        cmds.warning('Error running screensaver: {}'.format(e))
