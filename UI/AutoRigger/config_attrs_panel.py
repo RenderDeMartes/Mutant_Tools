@@ -21,6 +21,7 @@ from functools import partial
 import json
 import os
 import re
+import traceback
 
 import maya.cmds as cmds
 
@@ -279,7 +280,12 @@ class ConfigCardsPanel(QtCore.QObject):
 				self._build_chips(body_layout, grouped[key])
 				continue
 			for attr, attr_type in grouped[key]:
-				self._build_row(body_layout, key, attr, attr_type)
+				first_row = len(self.rows)
+				try:
+					self._build_row(body_layout, key, attr, attr_type)
+				except Exception:
+					self._drop_rows_from(first_row)
+					self._attr_failed(body_layout, key, attr)
 
 		self._build_backup_section(root_layout)
 		root_layout.addStretch()
@@ -396,6 +402,34 @@ class ConfigCardsPanel(QtCore.QObject):
 		if marker:
 			marker()
 		self.update_modified_summary()
+
+	#---------------------------------------------------------------
+	def _drop_rows_from(self, index):
+		"""Forget the rows a failed attr left half built, a parentless one would pop up as a window on filter."""
+		for widget, _, _ in self.rows[index:]:
+			widget.setParent(None)
+			widget.deleteLater()
+		del self.rows[index:]
+
+	def _attr_failed(self, layout, section_key, attr):
+		"""One attr widget failed: print why and show the classic field for it, the rest of the panel still builds.
+
+		Since PySide6 (Maya 2025+) an error raised in any Python event filter or override during a Qt call
+		comes back out of that call, so a single bad attr used to stop the panel and hide every section after it."""
+		traceback.print_exc()
+		cmds.warning('Mutant attrs panel: could not draw {}.{} as a card, showing the classic field. '
+					 'Error in the Script Editor.'.format(self.config, attr))
+		self.markers.pop(attr, None)
+		try:
+			holder = QtWidgets.QWidget()
+			holder_layout = QtWidgets.QVBoxLayout(holder)
+			holder_layout.setContentsMargins(0, 0, 0, 0)
+			self.ui._add_classic_attr_row(holder_layout, self.config, attr, separator=False,
+										  label_text=pretty_attr_name(attr, self.config))
+			layout.addWidget(holder)
+			self.rows.append((holder, section_key, self._search_text(attr)))
+		except Exception:
+			traceback.print_exc()
 
 	#---------------------------------------------------------------
 	def _build_row(self, layout, section_key, attr, attr_type):
@@ -641,33 +675,40 @@ class ConfigCardsPanel(QtCore.QObject):
 		layout.addWidget(grid_widget)
 
 		for attr, attr_type in attrs:
-			edit_attr = '{}.{}'.format(self.config, attr)
-			chip = QtWidgets.QPushButton(pretty_attr_name(attr, self.config))
-			chip.setObjectName('attrChip')
-			chip.setCheckable(True)
-			chip.setChecked(bool(self._current(attr)))
-			chip.setCursor(QtGui.QCursor(QtCore.Qt.PointingHandCursor))
-			chip.setToolTip(self._tooltip(attr))
-			chip.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
-
-			def refresh_marker(c=chip, a=attr, t=attr_type):
-				modified = self._attr_modified(a, t)
-				c.setProperty('modified', modified)
-				c.style().unpolish(c)
-				c.style().polish(c)
-				return modified
-
-			def on_toggled(state, c=chip, ea=edit_attr, a=attr):
-				self.ui.checkBox_update_attr(c, ea)
-				self._changed(a)
-
-			chip.toggled.connect(on_toggled)
-			self.markers[attr] = refresh_marker
-			refresh_marker()
-			self._add_context_menu(chip, attr, attr_type)
-			self.chips.append((chip, self._search_text(attr)))
+			try:
+				self._build_chip(attr, attr_type)
+			except Exception:
+				self._attr_failed(layout, 'toggles', attr)
 
 		self._relayout_chips()
+
+	def _build_chip(self, attr, attr_type):
+		edit_attr = '{}.{}'.format(self.config, attr)
+		chip = QtWidgets.QPushButton(pretty_attr_name(attr, self.config))
+		chip.setObjectName('attrChip')
+		chip.setCheckable(True)
+		chip.setChecked(bool(self._current(attr)))
+		chip.setCursor(QtGui.QCursor(QtCore.Qt.PointingHandCursor))
+		chip.setToolTip(self._tooltip(attr))
+		chip.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+
+		def refresh_marker(c=chip, a=attr, t=attr_type):
+			modified = self._attr_modified(a, t)
+			c.setProperty('modified', modified)
+			c.style().unpolish(c)
+			c.style().polish(c)
+			return modified
+
+		def on_toggled(state, c=chip, ea=edit_attr, a=attr):
+			self.ui.checkBox_update_attr(c, ea)
+			self._changed(a)
+
+		chip.toggled.connect(on_toggled)
+		self.markers[attr] = refresh_marker
+		refresh_marker()
+		self._add_context_menu(chip, attr, attr_type)
+		# only a finished chip joins the grid, a failed one is dropped with its python ref
+		self.chips.append((chip, self._search_text(attr)))
 
 	def _relayout_chips(self):
 		if not self.chip_grid:
@@ -1013,5 +1054,27 @@ class VersionDiffDialog(QtWidgets.QDialog):
 
 
 def build_cards(ui, block, config, attrs, v_layout):
-	"""Entry point used by load_autoRigger.create_properties_layout."""
-	return ConfigCardsPanel(ui, block, config, attrs, v_layout)
+	"""Entry point used by load_autoRigger.create_properties_layout.
+
+	If the card view still fails, print the error and show the classic rows instead,
+	so the block attrs never just vanish from the panel."""
+	first_item = v_layout.count()
+	try:
+		return ConfigCardsPanel(ui, block, config, attrs, v_layout)
+	except Exception:
+		traceback.print_exc()
+		cmds.warning('Mutant attrs panel: card view failed for {}, showing the classic view. '
+					 'Error in the Script Editor.'.format(block))
+	# drop what the card view managed to add before it stopped
+	while v_layout.count() > first_item:
+		item = v_layout.takeAt(first_item)
+		widget = item.widget() if item else None
+		if widget:
+			widget.setParent(None)
+			widget.deleteLater()
+	for attr in attrs:
+		try:
+			ui._add_classic_attr_row(v_layout, config, attr)
+		except Exception:
+			traceback.print_exc()
+	return None

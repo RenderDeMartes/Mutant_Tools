@@ -938,8 +938,11 @@ class AutoRigger(QtMutantWindow.Qt_Mutant):
 		try:
 			self.create_properties_layout(block=selected_blocks[0], scroll_to_block=True)
 			self.current_selected_block = selected_blocks[0]
-		except:
-			pass
+		except Exception:
+			# runs from a selection scriptJob: print it, a silent failure leaves a half drawn panel
+			import traceback
+			traceback.print_exc()
+			cmds.warning('Mutant could not show the attrs of {}, see the Script Editor.'.format(selected_blocks[0]))
 
 
 	#-------------------------------------------------------------------
