@@ -836,6 +836,42 @@ def ik_rest_worlds(data):
 
 #-------------------------
 
+def mirror_guide(palm):
+    """Guide of the right side to the left one (Right_Only), without negative scale: a mirror group leaves it
+    above the joints and the controllers get it. Every joint flips the same axes, the ones that leave it like
+    a left hand guide (X down the fingers, Y to the back of the hand): the rig comes out as the right hand of
+    Mirror True, however the guide was turned to the right side."""
+    matrix = om.MMatrix(cmds.getAttr(palm + '.worldMatrix[0]'))
+    if matrix.det3x3() < 0:  # the guide has a negative scale of its own, the mirror takes it out
+        mirror_grp = mt.mirror_group(palm, world=True)
+        cmds.parent(palm, w=True)
+        cmds.delete(mirror_grp)
+        return
+
+    def position(jnt):
+        return om.MVector(cmds.xform(jnt, q=True, ws=True, t=True))
+
+    flip = [1, 1, -1]
+    fingers = [palm.replace('Palm', finger + '_00') for finger in ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']]
+    fingers = [jnt for jnt in fingers if cmds.objExists(jnt)]
+    if fingers:
+        # from the thumb side to the pinky side, the thumb only counts when there is no other pair of fingers
+        first, last = fingers[1 if len(fingers) > 2 else 0], fingers[-1]
+        along = position(cmds.listRelatives(last, c=True, type='joint')[0]) - position(last)
+        back = along ^ (position(first) - position(last)) if first != last else om.MVector(0, 1, 0)
+        axes = om.MMatrix(cmds.getAttr(last + '.worldMatrix[0]'))
+        flip[0] = 1 if om.MVector(axes[0], axes[1], axes[2]) * along > 0 else -1
+        flip[1] = 1 if om.MVector(axes[4], axes[5], axes[6]) * back > 0 else -1
+        flip[2] = -flip[0] * flip[1]
+
+    # world X mirrored and the joint axes flipped, the joints below only change the sign of their channels
+    cmds.xform(palm, ws=True, m=[matrix[i] * (flip + [1])[i // 4] * (-1 if i % 4 == 0 else 1) for i in range(16)])
+    for jnt in cmds.listRelatives(palm, ad=True, type='joint') or []:
+        for attr, sign in [('translate', 1), ('rotate', -1), ('jointOrient', -1)]:
+            values = cmds.getAttr('{}.{}'.format(jnt, attr))[0]
+            cmds.setAttr('{}.{}'.format(jnt, attr), *[v * f * sign for v, f in zip(values, flip)])
+
+
 def build_hand_block():
 
     nc, curve_data, setup = mt.import_configs()
@@ -893,18 +929,17 @@ def build_hand_block():
     if cmds.objExists(outter_cup_jnt) and not cmds.listRelatives(outter_cup_jnt, c=True, type='joint'):
         cmds.delete(outter_cup_jnt)
 
-    if auto_cups:
-        auto_cup_placement(new_guide)
-
     #prep work for right side ------------------------------------------------------
 
     #if mirror is set only to right we need to build on left for mirror behavior then putt it back to righ side
     if mirror == 'Right_Only':
-        miror_grp = mt.mirror_group(new_guide, world = True)
-        cmds.parent(new_guide, w = True)
-        cmds.delete(miror_grp)
+        mirror_guide(new_guide)
 
-    elif mirror == 'True':
+    # on the left hand, the palm side comes from the fingers order
+    if auto_cups:
+        auto_cup_placement(new_guide)
+
+    if mirror == 'True':
         right_guide = mt.duplicate_change_names(input = new_guide, hi = True, search=nc['left'], replace =nc['right'])[0]
         to_build.append(right_guide)
         print (to_build)
