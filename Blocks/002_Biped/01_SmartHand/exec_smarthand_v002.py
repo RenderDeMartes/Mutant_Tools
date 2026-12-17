@@ -11,7 +11,7 @@ from pathlib import Path
 
 import Mutant_Tools
 import Mutant_Tools.Utils.Rigging
-from Mutant_Tools.Utils.Rigging import main_mutant
+from Mutant_Tools.Utils.Rigging import main_mutant, block_errors
 reload(Mutant_Tools.Utils.Rigging.main_mutant)
 
 mt = main_mutant.Mutant()
@@ -119,6 +119,17 @@ def parse_axes(option):
     return dict((part[1:], part[0]) for part in option.split('_'))
 
 
+def hands_to_build(hand_block):
+    """Hand of the HandBlock field and the one on the other side, only the ones that are in the rig."""
+    if hand_block.startswith(nc['right']):
+        hands = [hand_block.replace(nc['right'], nc['left'], 1), hand_block]
+    else:
+        hands = [hand_block, hand_block.replace(nc['left'], nc['right'])]
+    if hands[0] == hands[1]:  # hand without a side
+        hands = hands[:1]
+    return [hand for hand in hands if cmds.objExists(hand + '_Wrist_Ctrl')]
+
+
 def build_smarthand_block():
 
     mt.check_is_there_is_base()
@@ -138,25 +149,24 @@ def build_smarthand_block():
         axes = parse_axes(AXES_OPTIONS[0])
 
 
-    if cmds.objExists(hand_block+'_Wrist_Ctrl'):
-        to_build = [hand_block, hand_block.replace(nc['left'], nc['right'])]
-    else:
-        to_build = [hand_block]
+    to_build = hands_to_build(hand_block)
+    if not to_build:
+        raise block_errors.BlockBuildError('No hand found', 'There is no "{}" hand in the rig, left or right. Put the Hand block above {} and write its name in HandBlock.'.format(hand_block, block), block=block)
 
     #build ------------------------------------------------------
     for side_guide in to_build:
 
-        #prefix for right hand
-        if str(side_guide).startswith(nc['right']):
-            hand_grp = f'{side_guide}_Palm_Jnt_Ctrl_Grp'
-
+        #mirrored hand (Mirror True or Right_Only): back to the left while it builds
+        hand_grp = f'{side_guide}_Palm_Jnt_Ctrl_Grp'
+        guide_parent = cmds.listRelatives(hand_grp, parent=True)[0]
+        mirrored = guide_parent.endswith('Mirror' + nc['group'])
+        if mirrored:
             constraint = cmds.listRelatives(hand_grp, type='constraint', children=True)
             targets = cmds.parentConstraint(constraint, query=True, targetList=True)
             restore_parent_contraint = targets[0]
 
             cmds.delete(constraint)
 
-            guide_parent = cmds.listRelatives(hand_grp, parent=True)[0]
             # Zero out rotation and scale on the parent
             for attr in ['rx', 'ry', 'rz', 'sx', 'sy', 'sz']:
                 if cmds.objExists(f'{guide_parent}.{attr}'):
@@ -187,7 +197,9 @@ def build_smarthand_block():
         root_grp, auto_grp = mt.root_grp(autoRoot=True)
         mt.match(root_grp, original_frame('{}_Middle_03_Ctrl'.format(side_guide)), r=True, t=True)
         cmds.parent(root_grp, setup['base_groups']['control'] + nc['group'])
-        cmds.move(5,0,0, auto_grp, r=True)
+        # past the fingers: a right hand built with Mirror off points to -X
+        offset = -5 if side_guide.startswith(nc['right']) and not mirrored else 5
+        cmds.move(offset,0,0, auto_grp, r=True)
 
 
         mt.hide_attr(main_ctrl, t=True, s=True, rotate_order=True)
@@ -215,8 +227,8 @@ def build_smarthand_block():
                 cmds.setAttr(mult + '.input2X', spread_values[finger])
                 cmds.connectAttr(mult + '.outputX', spread + '.rotateZ')
 
-        # prefix for right hand
-        if str(side_guide).startswith(nc['right']):
+        # mirrored hand: to its side again
+        if mirrored:
             # Zero out rotation and scale on the parent
             for attr in ['rx', 'sx', 'sy', 'sz']:
                 if cmds.objExists(f'{guide_parent}.{attr}'):
