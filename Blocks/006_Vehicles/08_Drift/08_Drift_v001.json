@@ -2,6 +2,7 @@
     "Name":  "Drift",
     "Description":  "Drift Block",
     "Icon":  "Drift.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_drift_v001.py",
     "import":  "import exec_drift_v001",

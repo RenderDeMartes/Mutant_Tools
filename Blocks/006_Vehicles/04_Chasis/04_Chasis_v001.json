@@ -2,6 +2,7 @@
     "Name":  "Chasis",
     "Description":  "Chasis Block",
     "Icon":  "Chasis.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_chasis_v001.py",
     "import":  "import exec_chasis_v001",

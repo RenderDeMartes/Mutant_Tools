@@ -2,6 +2,7 @@
     "Name":  "seagullTemplate",
     "Description":  "Will Import the seagull template",
     "Icon":  "Seagull.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_seagullTemplate_v001.py",
     "import":  "import exec_seagullTemplate_v001",

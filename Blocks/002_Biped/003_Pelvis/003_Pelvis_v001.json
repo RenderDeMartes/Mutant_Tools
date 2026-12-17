@@ -2,6 +2,7 @@
     "Name":  "L_Pelvis",
     "Description":  "This will create a Pelvis System to connect your legs",
     "Icon":  "Pelvis.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_pelvis_v001.py",
     "import":  "import exec_pelvis_v001",

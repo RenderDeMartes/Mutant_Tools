@@ -2,6 +2,7 @@
     "Name":  "Load_Skin",
     "Description":  "Load SKin Cluster Data",
     "Icon":  "Skin.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_load_skin_v001.py",
     "import":  "import exec_load_skin_v001",

@@ -48,6 +48,7 @@ UI tools live in [UI/](UI/) and are reachable from the **Mutant-Tools** menu and
 - **Helpers** – rigging utilities, Geo Update tab (save/select skin joints), ArkKit blendshape tool, mocap tab.
 - **Face Install, Zombinator, Proxy Maker, Strict Skinning, Butcher** – facial setup, mesh/skin utilities.
 - **Anim Loader, Games & Crowds, Variant Manager, Versionize** – animation, game and pipeline tools.
+- **Export USD** – writes a rig that keeps working, with the same controls, in Blender and Unreal. The dot on a block button says if that block is known to work there. See [USD/README.md](USD/README.md).
 
 ## 📜 Installation
 Supports Maya **2022 – 2026** (PySide2 and PySide6).

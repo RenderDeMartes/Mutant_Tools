@@ -1,0 +1,16 @@
+{
+	"FileVersion": 3,
+	"Version": 2,
+	"VersionName": "0.2",
+	"FriendlyName": "Mutant USD",
+	"Description": "Runs rigs exported from Mutant Tools as USD inside Control Rig",
+	"Category": "Animation",
+	"CreatedBy": "Blue Tape Rigging",
+	"CanContainContent": true,
+	"Modules": [{ "Name": "MutantUSD", "Type": "Runtime", "LoadingPhase": "PreDefault" }],
+	"Plugins": [
+		{ "Name": "ControlRig", "Enabled": true },
+		{ "Name": "USDImporter", "Enabled": true },
+		{ "Name": "PythonScriptPlugin", "Enabled": true }
+	]
+}

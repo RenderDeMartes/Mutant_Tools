@@ -2,6 +2,7 @@
     "Name":  "SpaceSwitches",
     "Description":  "This will add space switches to the target ctrl",
     "Icon":  "SpaceSwitch.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_spaceSwitches_v001.py",
     "import":  "import exec_spaceSwitches_v001 ",

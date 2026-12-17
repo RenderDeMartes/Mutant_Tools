@@ -2,6 +2,7 @@
     "Name":  "Tongue",
     "Description":  "create Tongue system",
     "Icon":  "Tongue.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_tongue_v001.py",
     "import":  "import exec_tongue_v001",

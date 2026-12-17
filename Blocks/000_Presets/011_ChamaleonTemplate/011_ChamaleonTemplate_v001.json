@@ -2,6 +2,7 @@
     "Name":  "chamaleonTemplate",
     "Description":  "Will Import the chamaleon template",
     "Icon":  "Chamaleon.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_chamaleonTemplate_v001.py",
     "import":  "import exec_chamaleonTemplate_v001",

@@ -240,6 +240,9 @@ class AutoRiggerMenu(QtWidgets.QDialog):
 		self.mirror_selected_ctrls = self.ctrlsMenu.addAction("Mirror Selected Ctrls")
 		self.fileMenu.addSeparator()
 
+		self.export_usd = self.fileMenu.addAction("Export USD")
+		self.fileMenu.addSeparator()
+
 		self.reload_tool_modules = self.fileMenu.addAction("Reload Tool Modules")
 		self.fileMenu.addSeparator()
 
@@ -402,6 +405,9 @@ class AutoRiggerMenu(QtWidgets.QDialog):
 		#Kanban Board
 		self.kanban_board.triggered.connect(self._open_kanban)
 
+		#USD
+		self.export_usd.triggered.connect(self._open_usd_export)
+
 
 		#Visual Build
 		self.visual_build.toggled.connect(lambda state: cmds.optionVar(intValue=("mutant_visual_build", state)))
@@ -524,6 +530,10 @@ class AutoRiggerMenu(QtWidgets.QDialog):
 		print('Mutant Tools: tool modules reloaded.')
 
 	# -------------------------------------------------------------------
+	def _open_usd_export(self, *args):
+		from Mutant_Tools.USD import load_usd_export
+		load_usd_export.show()
+
 	def _open_kanban(self, *args):
 		try:
 			import importlib;from importlib import reload

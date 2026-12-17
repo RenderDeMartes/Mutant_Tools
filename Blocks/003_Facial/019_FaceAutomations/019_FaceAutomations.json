@@ -2,6 +2,7 @@
     "Name": "FaceAutomations",
     "Description": "Cheek and nostril automations driven by the mouth",
     "Icon": "FaceAutomations.png",
+    "Usd":  "Verified",
     "Enable": "True",
     "python_file": "exec_faceautomations_v001.py",
     "import": "import exec_faceautomations_v001",

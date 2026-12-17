@@ -2,6 +2,7 @@
     "Name": "Wings",
     "Description": "Create Wings System RdM Wings (v002: Scapular / Secundary / Primary amounts add or remove feather guides live, joints per feather and preview of the feather FK guides per part, so feathers can curve)",
     "Icon": "Wing.png",
+    "Usd":  "Verified",
     "Enable": "True",
     "python_file": "exec_wings_v002.py",
     "import": "import exec_wings_v002",

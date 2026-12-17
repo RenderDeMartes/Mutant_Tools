@@ -2,6 +2,7 @@
     "Name":  "Spine",
     "Description":  "This will create a Simpler IK FK Spine System",
     "Icon":  "SimpleSpine.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_simple_spine.py",
     "import":  "import exec_simple_spine",

@@ -2,6 +2,7 @@
     "Name":  "L_WingExtra",
     "Description":  "Will Create single Wing Module",
     "Icon":  "WingModule.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_wingmodule_v001.py",
     "import":  "import exec_wingmodule_v001",

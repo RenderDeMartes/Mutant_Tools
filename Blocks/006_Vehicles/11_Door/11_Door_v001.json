@@ -2,6 +2,7 @@
     "Name":  "Door",
     "Description":  "Door Block",
     "Icon":  "Door.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_door_v001.py",
     "import":  "import exec_door_v001",

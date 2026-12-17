@@ -340,6 +340,10 @@ def games(*args):
     cGamesCrowds.show()
     cGamesCrowds.ui.tabWidget.setCurrentIndex(2)
 
+def export_usd(*args):
+    from Mutant_Tools.USD import load_usd_export
+    load_usd_export.show()
+
 def open_kanban(*args):
     try:
         import importlib;from importlib import reload
@@ -417,6 +421,7 @@ def create_mutant_menu(*args):
                             "Line" : '',
                             "Open Autorigger": open_rig_builder,
                             "Face Install" : face_install,
+                            "Export USD" : export_usd,
                             "AnotherLine": '',
                             "View Log": view_log,
                             "Help": riggers_help

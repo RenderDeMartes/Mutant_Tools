@@ -2,6 +2,7 @@
     "Name":  "humanBodyTemplate",
     "Description":  "Will import the human Body Template ",
     "Icon":  "Hero.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_humanBodyTemplate_v001.py",
     "import":  "import exec_humanBodyTemplate_v001",

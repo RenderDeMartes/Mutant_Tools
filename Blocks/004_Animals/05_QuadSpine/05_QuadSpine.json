@@ -2,6 +2,7 @@
     "Name": "QuadSpine",
     "Description": "This will create a QuadSpine System (v002: hip / chest controllers drive the end joints, even stretch and squash, matrix based, chained bind joints, tweakers)",
     "Icon": "QuadSpine.png",
+    "Usd":  "Verified",
     "Enable": "True",
     "python_file": "exec_quadspine_v002.py",
     "import": "import exec_quadspine_v002",

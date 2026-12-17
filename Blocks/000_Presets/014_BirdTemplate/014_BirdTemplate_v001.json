@@ -2,6 +2,7 @@
     "Name":  "birdTemplate",
     "Description":  "Will Import the bird template",
     "Icon":  "Bird.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_birdTemplate_v001.py",
     "import":  "import exec_birdTemplate_v001",

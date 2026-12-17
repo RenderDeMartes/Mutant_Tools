@@ -2,6 +2,7 @@
     "Name":  "L_Clavicle",
     "Description":  "This will create a Clavicle system.",
     "Icon":  "Clavicle.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_clavicle_v001.py",
     "import":  "import exec_clavicle_v001",

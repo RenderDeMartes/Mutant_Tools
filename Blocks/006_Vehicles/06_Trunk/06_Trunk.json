@@ -2,6 +2,7 @@
     "Name":  "Trunk",
     "Description":  "Trunk Block",
     "Icon":  "Trunk.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_trunk_v001.py",
     "import":  "import exec_trunk_v001",

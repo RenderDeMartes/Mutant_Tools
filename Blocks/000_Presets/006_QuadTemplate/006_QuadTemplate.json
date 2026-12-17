@@ -2,6 +2,7 @@
     "Name":  "PropTemplate",
     "Description":  "Create Quad Template",
     "Icon":  "Quad.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_quad_template_v001.py",
     "import":  "import exec_quad_template_v001",

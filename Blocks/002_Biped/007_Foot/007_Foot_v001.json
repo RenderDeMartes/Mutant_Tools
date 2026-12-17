@@ -2,6 +2,7 @@
     "Name":  "L_Foot",
     "Description":  "This will create a Foot System for FK and IK Legs",
     "Icon":  "Foot.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_foot_v001.py",
     "import":  "import exec_foot_v001",

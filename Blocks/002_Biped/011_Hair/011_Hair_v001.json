@@ -2,6 +2,7 @@
     "Name":  "Hair",
     "Description":  "Will create multiple FK chains for a hair setup.",
     "Icon":  "Hair.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_hair_v001.py",
     "import":  "import exec_hair_v001",

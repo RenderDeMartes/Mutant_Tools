@@ -2,6 +2,7 @@
     "Name":  "Chain",
     "Description":  "Create a FK Chain",
     "Icon":  "Chain.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_chain_v001.py",
     "import":  "import exec_chain_v001",

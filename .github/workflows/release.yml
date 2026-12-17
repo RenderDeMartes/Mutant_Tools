@@ -67,7 +67,7 @@ jobs:
           # One top-level folder, because that is what people unzip and drag from.
           # easy_install.py copes with any folder name, but a tidy one is kinder.
           mkdir -p build/Mutant_Tools
-          rsync -a --exclude='.git' --exclude='.github' --exclude='build' ./ build/Mutant_Tools/
+          rsync -a --exclude='.git' --exclude='.github' --exclude='build' --exclude='/USD/tests' ./ build/Mutant_Tools/
           ( cd build && zip -qr "../$ZIP" Mutant_Tools )
           echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
           ls -lh "$ZIP"

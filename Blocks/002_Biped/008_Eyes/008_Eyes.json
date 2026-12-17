@@ -2,6 +2,7 @@
     "Name":  "L_Eyes",
     "Description":  "Will create eyes aim system",
     "Icon":  "Eyes.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_eyes_v001.py",
     "import":  "import exec_eyes_v001",

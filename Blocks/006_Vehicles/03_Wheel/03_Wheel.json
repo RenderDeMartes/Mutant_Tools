@@ -2,6 +2,7 @@
     "Name":  "Wheel",
     "Description":  "Wheel Block",
     "Icon":  "Wheel.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_wheel_v001.py",
     "import":  "import exec_wheel_v001",

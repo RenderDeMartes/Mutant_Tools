@@ -2,6 +2,7 @@
     "Name":  "Slide",
     "Description":  "Slide System in Nurbs",
     "Icon":  "Slide.png",
+    "Usd":  "Unsupported",
     "Enable":  "True",
     "python_file":  "exec_slide_v001.py",
     "import":  "import exec_slide_v001",

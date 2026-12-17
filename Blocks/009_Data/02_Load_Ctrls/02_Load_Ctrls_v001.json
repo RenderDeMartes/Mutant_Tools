@@ -2,6 +2,7 @@
     "Name":  "Load_Ctrls",
     "Description":  "Load Ctrls Data from File",
     "Icon":  "Controller.png",
+    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_load_ctrls_v001.py",
     "import":  "import exec_load_ctrls_v001",

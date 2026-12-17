@@ -2,6 +2,7 @@
     "Name": "SmartHand",
     "Description": "Control Fingers in a smarter way.",
     "Icon": "SmartHand.png",
+    "Usd":  "Verified",
     "Enable": "True",
     "python_file": "exec_smarthand_v002.py",
     "import": "import exec_smarthand_v002",

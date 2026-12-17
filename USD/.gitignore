@@ -1,0 +1,5 @@
+# built by native/build.py, package.py and Unreal
+mutant_usd/bin/
+dist/
+unreal/**/Binaries/
+unreal/**/Intermediate/
