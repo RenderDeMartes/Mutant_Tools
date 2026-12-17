@@ -2,7 +2,6 @@
     "Name":  "Human_Fixes",
     "Description":  "Fixes for Human Template",
     "Icon":  "letter-a.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_human_fixes_v001.py",
     "import":  "import exec_human_fixes_v001",

@@ -2,7 +2,6 @@
     "Name":  "L_Shoulder,L_Elbow,L_Wrist",
     "Description":  "This will create a simple Limb System",
     "Icon":  "SimpleLimb.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_simplelimb_v001.py",
     "import":  "import exec_simplelimb_v001",

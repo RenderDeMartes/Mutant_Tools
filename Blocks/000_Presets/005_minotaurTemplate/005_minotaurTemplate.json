@@ -2,7 +2,6 @@
     "Name":  "SausageTemplate",
     "Description":  "Will import the Minotaur Template ",
     "Icon":  "Minotaur.png",
-    "Usd":  "Unsupported",
     "Enable":  "True",
     "python_file":  "exec_minotaurTemplate_v001.py",
     "import":  "import exec_minotaurTemplate_v001",

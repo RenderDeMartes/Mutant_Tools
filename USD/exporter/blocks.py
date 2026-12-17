@@ -1,13 +1,15 @@
 """The blocks a rig was built from, and which of them are known to work outside Maya.
 
-Every version of a block has a json, and its "Usd" key says how that version did in tests/templates.py:
+tested.json, next to this file, says how every version of a block and every guide template did in tests/templates.py.
+Nothing of this is written in the blocks themselves:
 
     Verified      the rigs it was tested in move like in Maya
     Unsupported   it makes something that only works in Maya
-    (no key)      nobody has tested it
+    In part       only templates: what could be built works, some blocks need a mesh that was not there
+    (not there)   nobody has tested it
 
-A tag is a hint for who picks the blocks. What decides is check.py, which compares the rig itself: the settings of
-a block change what it builds, and so does custom code.
+It is a hint for who picks the blocks. What decides is check.py, which compares the rig itself: the settings of a
+block change what it builds, and so does custom code.
 """
 import glob
 import json
@@ -16,20 +18,28 @@ import re
 
 from maya import cmds
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-VERIFIED, UNSUPPORTED, UNTESTED = 'Verified', 'Unsupported', 'Not tested'
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT, TESTED = os.path.dirname(os.path.dirname(HERE)), os.path.join(HERE, 'tested.json')
+VERIFIED, IN_PART, UNSUPPORTED, UNTESTED = 'Verified', 'In part', 'Unsupported', 'Not tested'
+
+
+def tested():
+    """{'blocks': {python module of a block version: verdict}, 'templates': {name: verdict}}"""
+    if not os.path.isfile(TESTED):
+        return {'blocks': {}, 'templates': {}}
+    with open(TESTED, encoding='utf-8') as handle:
+        return json.load(handle)
 
 
 def catalog():
-    """{python module of a block version: {'title', 'usd', 'files'}}"""
-    found = {}
+    """{python module of a block version: {'title', 'usd'}}"""
+    found, known = {}, tested()['blocks']
     for path in sorted(glob.glob(os.path.join(ROOT, 'Blocks', '*', '*', '*.json'))):
         with open(path, encoding='utf-8') as handle:
             data = json.load(handle)
         module = module_of(data.get('import', ''))
         title = re.sub(r'^\d+_|(_v\d+)?\.json$', '', os.path.basename(path))         # 004_Limb_v002.json: Limb
-        info = found.setdefault(module, {'title': title, 'usd': data.get('Usd', UNTESTED), 'files': []})
-        info['files'].append(path)
+        found.setdefault(module, {'title': title, 'usd': known.get(module, UNTESTED)})
     return found
 
 
@@ -54,7 +64,7 @@ def read(config, attr):
 def in_scene():
     """[{'block', 'module', 'title', 'usd', 'code': [attributes with custom code]}] of the enabled blocks.
 
-    A Code block is what its code does, so it has no tag, and an empty one is left out."""
+    A Code block is what its code does, so it has no verdict, and an empty one is left out."""
     if not cmds.objExists('Mutant_Build'):
         return []
     known, result = catalog(), []

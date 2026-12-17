@@ -2,7 +2,6 @@
     "Name": "L_Hand",
     "Description": "Hand Block with 5 fingers or less (v002: matrix nodes instead of constraints, IK FK per finger, pick the fingers to build, Default or SN orients, auto cups, hand poses)",
     "Icon": "Hand.png",
-    "Usd":  "Verified",
     "Enable": "True",
     "python_file": "exec_hand_v002.py",
     "import": "import exec_hand_v002",

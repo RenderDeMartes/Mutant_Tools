@@ -2,7 +2,6 @@
     "Name":  "ConvertBody",
     "Description":  "Will convert Mutant Body Template to Games",
     "Icon":  "BodyGames.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_convertbody_v001.py",
     "import":  "import exec_convertbody_v001",

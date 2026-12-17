@@ -126,7 +126,7 @@ def write_meshes(stage, sources, root_path, shapes=None, folder=''):
     place = {token.rpartition('/')[2]: i for i, token in enumerate(skeleton.GetJointsAttr().Get())}
     scope = UsdGeom.Scope.Define(stage, root_path.AppendChild('Geometry')).GetPath()
     ids = _identifiers([source['name'] for source in sources])
-    looks = _write_materials(stage, {m['name']: m for source in sources for m in source.get('materials') or ()}, root_path, folder)
+    looks = write_materials(stage, sources, root_path, folder)
     for source in sources:
         mesh = UsdGeom.Mesh.Define(stage, scope.AppendChild(ids[source['name']]))
         points = Vt.Vec3fArray([Gf.Vec3f(*p) for p in source['points']])
@@ -150,14 +150,15 @@ def write_meshes(stage, sources, root_path, shapes=None, folder=''):
         skin.CreateJointIndicesPrimvar(False, source['size']).Set(Vt.IntArray([numbers[i] for i in source['influences']]))
         skin.CreateJointWeightsPrimvar(False, source['size']).Set(Vt.FloatArray(source['weights']))
         if source.get('shapes'):
-            _write_shapes(skin, source['shapes'], shapes or {})
+            write_shapes(skin, source['shapes'], _identifiers([s['node'] for s in source['shapes']]), shapes or {})
         if source.get('materials'):
-            _bind_materials(mesh, [looks[m['name']] for m in source['materials']], source['faces'])
+            bind_materials(mesh, source, looks)
 
 
-def _write_shapes(skin, targets, nodes):
+def write_shapes(skin, targets, names, nodes=()):
+    """names: {node of a shape: name of its prim}, nodes: {node: its path in the graph}"""
     from pxr import Gf, UsdSkel
-    path, names = skin.GetPath(), _identifiers([t['node'] for t in targets])
+    path = skin.GetPath()
     for target in targets:
         shape = UsdSkel.BlendShape.Define(skin.GetPrim().GetStage(), path.AppendChild(names[target['node']]))
         shape.CreatePointIndicesAttr(list(target['points']))
@@ -169,10 +170,11 @@ def _write_shapes(skin, targets, nodes):
     skin.CreateBlendShapeTargetsRel().SetTargets([path.AppendChild(names[t['node']]) for t in targets])
 
 
-def _write_materials(stage, sources, root_path, folder):
-    """{name: UsdShade material}"""
+def write_materials(stage, meshes, root_path, folder=''):
+    """The materials of these meshes: {name: UsdShade material}"""
     from pxr import Gf, Sdf, UsdGeom, UsdShade
     types, made = Sdf.ValueTypeNames, {}
+    sources = {m['name']: m for mesh in meshes for m in mesh.get('materials') or ()}
     if sources:
         scope = UsdGeom.Scope.Define(stage, root_path.AppendChild('Materials')).GetPath()
     ids = _identifiers(sources)
@@ -209,8 +211,9 @@ def _beside(texture, folder):
     return texture.replace(os.sep, '/')
 
 
-def _bind_materials(mesh, materials, faces):
+def bind_materials(mesh, source, looks):
     from pxr import UsdGeom, UsdShade
+    materials, faces = [looks[m['name']] for m in source['materials']], source['faces']
     used = sorted(set(faces))
     if len(used) == 1:
         UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(materials[used[0]])

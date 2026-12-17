@@ -2,7 +2,6 @@
     "Name":  "Seat",
     "Description":  "Seat Block",
     "Icon":  "Seat.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_seat_v001.py",
     "import":  "import exec_seat_v001",

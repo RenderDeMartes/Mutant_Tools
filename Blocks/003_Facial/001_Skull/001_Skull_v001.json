@@ -2,7 +2,6 @@
     "Name":  "Skull",
     "Description":  "Create base structure for head rig",
     "Icon":  "Skull.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_skull_v001.py",
     "import":  "import exec_skull_v001",

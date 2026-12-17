@@ -2,7 +2,6 @@
     "Name":  "Unselectable",
     "Description":  "Make transforms Unselectable",
     "Icon":  "Unselectable.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_unselectable_v001.py",
     "import":  "import exec_unselectable_v001",

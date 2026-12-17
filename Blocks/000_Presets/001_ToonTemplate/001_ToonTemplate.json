@@ -2,7 +2,6 @@
     "Name":  "ToonTemplate",
     "Description":  "Will import the Toon Template ",
     "Icon":  "Sausage.png",
-    "Usd":  "Unsupported",
     "Enable":  "True",
     "python_file":  "exec_toonTemplate_v001.py",
     "import":  "import exec_toonTemplate_v001",

@@ -2,7 +2,6 @@
     "Name": "LegSoftIK",
     "Description": "Soft IK for Limb v002 legs (v003: same math as the Limb ArmsSoftIk, works with the Foot RFL, names found from the IK handle)",
     "Icon": "softIkLeg.png",
-    "Usd":  "Verified",
     "Enable": "True",
     "python_file": "exec_leg_softik_v003.py",
     "import": "import exec_leg_softik_v003",

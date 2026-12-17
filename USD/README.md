@@ -4,7 +4,7 @@ Writes a rig built with Mutant Tools as one USD file that can be animated, with 
 Unreal. The rig keeps working there: IK/FK and space switches, soft IK, stretch, bendys, foot rolls, curls, faces.
 
 Maya stays as it is. The exporter is Python, and the rigs use nothing but the nodes that come with Maya. Blender gets an
-add-on and Unreal a plugin. All of it has been tested with Maya 2026, Blender 5.2 and Unreal 5.8 on Windows.
+add-on and Unreal a plugin. All of it has been tested with Maya 2026 and 2027, Blender 5.2 and Unreal 5.8 on Windows.
 
 USD stores the rig, but no application runs rig logic from a USD file today. What makes this work is a small solver that
 reads the graph from the file: one Python package and one C++ header, the same in every application.
@@ -12,36 +12,60 @@ reads the graph from the file: one Python package and one C++ header, the same i
 
 ## Which blocks work
 
-Each block button of the Auto Rigger has a dot, and its tooltip says it in words:
+This tool changes nothing of Mutant Tools: the blocks, their files and the menus are the same with and without it. What is
+known about each version of a block and about each template is in `exporter/tested.json`, and the window shows it:
 
-| Dot | Tag in the json of the block | What it means |
+| Color | In the file | What it means |
 |---|---|---|
-| Green | `"Usd": "Verified"` | Templates with this block were built, exported and posed, and moved like in Maya |
-| Red | `"Usd": "Unsupported"` | It makes something that only works in Maya. A rig with it cannot be exported |
-| None | no tag | Nobody has tested it. It may work: the check of the rig says. A Code block never has one |
+| Green | `Verified` | Templates with this block were built, exported and posed, and moved like in Maya |
+| Red | `Unsupported` | It makes something that only works in Maya. A rig with it cannot be exported |
+| Yellow | not there | Nobody has tested it. It may work: the check of the rig says |
 
-A template has the dot of what it did as it comes. The minotaur is red because the Breath of its spine is on, which moves
-with the time of the scene; without it, its blocks are green ones.
+How the guide templates of this version did:
 
-The tag belongs to one version of a block, because each version has its own json. It is a hint for choosing blocks, not
-what decides. The settings of a block change what it builds, and so does custom code, so **every rig is checked before it
-is written**: it is posed 16 times in Maya and in its USD version, with every channel of every control moving in at least
-one of them, and all its joints and controls have to end up in the same place. That means within 0.02 cm in a person.
+| Templates | Result |
+|---|---|
+| `Human_Body_Template`, `HumanGameTemplate` (both also the SN way), `MinotaurTemplate`, `ToonBodyTemplate`, `QuadTemplate`, `BirdTemplate`, `SeagullTemplate`, `ChamaleonTemplate`, `TortoiseTemplate`, `PropTemplate`, `HeroPropTemplate` | Work |
+| `Biped180`, `Biped180Game`, `CarTemplate`, `Human_SimpleBody_Template`, `humanBodySimpleTemplate`, `MonkeyTemplate`, `PigTemplate`, `SlothTemplate`, `LowGameFaceTemplate`, `HumanFaceGameReadyTemplate`, `HumanUnrealGameTemplate`, `Human_Face_Template`, `ToonFaceTemplate`, `humanFaceSimpleTemplate` | Work as far as they could be tested. The other blocks did not build in the test: most need the mesh of their character, like eyelids and lips |
+| `HairTemplate` | Does not work: its sine deformers exist only in Maya |
+| `StellarBiped180` | Not tested: its blocks are not in the repository |
+
+This is a hint for choosing blocks, not what decides. The settings of a block change what it builds, and so does custom code,
+so **every rig is checked before it is written**: it is posed 16 times in Maya and in its USD version, with every channel of
+every control moving in at least one of them, and all its joints and controls have to end up in the same place. That means
+within 0.02 cm in a person.
 
 So custom setups do work when they match: precode, postcode, a Code block, or what was added by hand after the build. When
 they do not, nothing is written, and the message names the controls that are off and the block that made them.
 
 ## Export
 
-In Maya: `Mutant Tools > Rigging > Export USD`, or `File > Export USD` in the Auto Rigger. The window has three buttons.
+It has no menu for now. In Maya, run this in the Script Editor (Python), or keep it as a shelf button:
 
-1. **Blocks** lists the blocks of the scene by tag. Guides are enough for this, so it can be asked before building.
+```python
+from Mutant_Tools.USD import load_usd_export
+load_usd_export.show()
+```
+
+The window has three buttons.
+
+1. **Blocks** says which blocks of the scene work outside Maya. Guides are enough for this, so it can be asked before
+   building. In an empty scene it says it of the templates.
 2. **Check the rig** compares the built rig with its USD version and writes nothing.
 3. **Export USD** does the same and then writes the file.
 
-The rig has to be in its bind pose, with every control at zero, and not referenced. The character goes with it: every
-visible mesh skinned to the rig, with its weights, UVs and normals. A biped takes about half a minute, and one with a face
-a minute. Esc stops it.
+The rig has to be in its bind pose, with every control at zero, and not referenced. A biped takes about half a minute, and
+one with a face a minute. Esc stops it.
+
+The character goes with it:
+
+- **Meshes:** every visible mesh that is skinned to the rig, or that hangs from something that moves, by parent or by
+  constraint, like a prop or an eye. With weights, UVs and normals.
+- **Blend shapes** that work before the skin, with their in-betweens and whatever drives them: a channel, driven keys, a
+  corrective that reads the pose, a combination shape.
+- **Materials**, whole or per face: color, opacity, metalness, roughness and the texture of the color, from Lambert, Blinn,
+  Phong, Standard Surface, OpenPBR and USD Preview Surface. Textures are not copied: their paths are relative when they
+  are in the folder of the file or below.
 
 The same in Python:
 
@@ -60,16 +84,16 @@ mayapy -m Mutant_Tools.USD.exporter.export_usd hero_rig.ma hero.usd --name Hero
 
 The exporter stops, and says why, when the result would be wrong:
 
-- a block tagged as unsupported, a node type the solver does not know, an expression, an animated channel, something that
-  moves with the time of the scene
+- a block known as unsupported, a node type the solver does not know, an expression, an animated channel
 - a rig that does not pass the check
 - a mesh that is not in the pose it was bound in, or was moved after binding
 - a mesh inside a group that also moves with the rig
 - a mesh with two skinClusters, or with holes in its faces
 
 It warns, and carries on, about what stays behind: joints whose names do not end in `_Bnd` or `_Skl`, controls that do not
-end in `_Ctrl`, meshes that are not skinned to the rig, other deformers on a mesh (blend shapes, delta mush: their shape
-stays as it is at that moment), weight blended skinning, and weights that do not add up to 1.
+end in `_Ctrl`, skinned meshes whose joints are not in the file, other deformers on a mesh (delta mush, a lattice: their
+shape stays as it is at that moment), blend shapes it cannot drive or that work after the skin, weight blended skinning, and
+weights that do not add up to 1.
 
 To change something later, change it in Maya, build and export again, and import it again in Blender or Unreal.
 
@@ -87,7 +111,8 @@ The two installers come out of `package.py`, in `dist`. They are not in the repo
 The controls keep the colors they have in Maya. An add-on that draws the bones itself can hide them; importing turns
 Blender's own bones on, and if they go off again the Mutant tab shows a Control Colors box to bring them back.
 
-Undo, keyframes, rendering, copies of the character and linking it into a shot (library override) all work. The rig
+Blend shapes arrive as shape keys that the rig moves, and what moves by itself, like a breath, follows the frame of the
+scene. Undo, keyframes, rendering, copies of the character and linking it into a shot (library override) all work. The rig
 is stored in the .blend, so the USD file is not needed afterwards. Restart Blender before installing a newer
 version: Windows does not let go of the solver library while Blender is open.
 
@@ -99,8 +124,12 @@ version: Windows does not let go of the solver library while Blender is open.
    `import mutant_usd_unreal; mutant_usd_unreal.import_rig('C:/path/hero.usd', '/Game/Hero')`
 3. Put the skeletal mesh in a Level Sequence and add `CR_Hero` as its Control Rig.
 
-Importing again into the same folder updates the assets, and the sequences that use them keep their animation. After
-updating the plugin, import the rigs again.
+Importing again into the same folder updates the assets, and the sequences that use them keep their animation. A material of
+your own in a slot of the mesh stays there; the slots have the names of the materials in Maya. After updating the plugin,
+import the rigs again.
+
+Blend shapes arrive as morph targets, with one curve each that the Control Rig moves. What moves by itself, like a breath,
+follows the time of the shot.
 
 ### Without any application
 
@@ -129,9 +158,9 @@ compares the IK by itself, with a tenth of a degree, and the rest of the rig wit
 
 ## Known limits
 
-- **No blend shapes and no materials.** Faces work because the blocks move them with joints. A mesh arrives as one piece
-  with no material slots. Only skinned meshes are exported: what is parented or constrained to the rig, like a prop, has to
-  be skinned to one joint first.
+- **Materials are a starting point.** Only what is listed under Export leaves Maya: no bump, no layers, no networks.
+  When more than one image goes into the color, none is taken, and the color is the one Maya has at that moment.
+- **Blend shapes after the skin** stay as they are at the moment of the export.
 - **Some settings do nothing outside Maya:** `CtrlVis`, `CtrlPlayback`, `Geo` and `GeoVis` of the global control, and
   `Transparency`, act on the display of Maya and are only kept as channels.
 - **Exact half turns.** Where two turns end in the same place, rounding decides which one Maya shows. When the check finds
@@ -153,21 +182,21 @@ compares the IK by itself, with a tenth of a degree, and the rest of the rig wit
 - **Not tried by hand:** dragging controls in a live Unreal viewport. The tests set and key the controls, play the shot
   in a game world and bake it, but nobody has sat in front of it yet.
 
-## Testing blocks and tagging them
+## Testing blocks and templates
 
 ```
 mayapy USD/tests/templates.py run <folder>                 builds, exports and checks every template of Guide_Data
 mayapy USD/tests/templates.py run <folder> Biped180        or only these
 python USD/tests/templates.py show <folder>                the results again
-python USD/tests/templates.py tag <folder>                 writes the tags in the json of each block version
+python USD/tests/templates.py record <folder>              writes exporter/tested.json
 mayapy USD/tests/diverge.py <folder> <template>            the first nodes that differ, when a template is off
 ```
 
 `run` without names also builds the human body and the human game templates the SN way, with soft IK. It takes half an hour.
 
-A block version is tagged Verified when it was built in a template that moved like in Maya and was not to blame in any
-other. It is tagged Unsupported when the exporter refused what it makes, and it worked nowhere. The rest keep no tag, also the
-blocks that need a character from a production that is not in the repository. Run this again after changing a block: a tag says
+A block version is Verified when it was built in a template that moved like in Maya and was not to blame in any
+other. It is Unsupported when the exporter refused what it makes, and it worked nowhere. The rest is not in the file, also the
+blocks that need a character from a production that is not in the repository. Run this again after changing a block: the file says
 how the block was on the day it was tested.
 
 ## Build and test the tool
@@ -184,7 +213,7 @@ UnrealEditor-Cmd <project> -ExecCmds="py <USD>/tests/unreal_sequencer.py" -Rende
 ```
 
 The recorded poses, the example rigs and the Unreal project are too big for this repository. The last five look for them in
-the folder `MUTANT_USD_DATA` points to, or in a folder `Mutant_USD` next to `Mutant_Tools`. The release zip leaves `tests` out.
+the folder `MUTANT_USD_DATA` points to, or in a folder `Mutant_USD` next to `Mutant_Tools`.
 
 Trust the last line of the Unreal logs: the editor can end with exit code 3 because of an Unreal check that fails while it
 closes, which happens with Epic's own FK Control Rig too. The project finds the plugin here, with this folder in the
@@ -195,9 +224,9 @@ closes, which happens with Epic's own FK Control Rig too. The project finds the 
 | Folder | What |
 |---|---|
 | `load_usd_export.py` | The window |
-| `exporter/` | Reads the rig and the meshes in Maya, knows the tags of the blocks, and checks the rig |
+| `exporter/` | Reads the rig and the meshes in Maya, knows which blocks were tested, and checks the rig |
 | `mutant_usd/` | Reads and writes the USD file, compiles the graph and solves it. No application needed |
 | `native/` | `mrig.h`, the solver in C++, shared by the Python library and the Unreal plugin |
 | `blender/` | The add-on |
 | `unreal/` | The plugin |
-| `tests/` | The tests, a way to build a template without the Auto Rigger, and what writes the tags |
+| `tests/` | The tests, a way to build a template without the Auto Rigger, and what writes down how they did |

@@ -1,8 +1,8 @@
-"""Build the guide templates, export them, compare each with Maya, and tag the blocks with how they did.
+"""Build the guide templates, export them, compare each with Maya, and write down how they and their blocks did.
 
     mayapy USD/tests/templates.py run <folder> [template ...]     all of them without names; about an hour in one process
     mayapy USD/tests/templates.py one <folder> <template>         a single one, in this process
-    python USD/tests/templates.py tag <folder>                    write the "Usd" key of the blocks from the results
+    python USD/tests/templates.py record <folder>                 write exporter/tested.json from the results
 
 Each template leaves <name>.json (what happened), <name>.ma (the rig) and <name>.usd in the folder.
 """
@@ -106,20 +106,22 @@ def show(folder):
 
 
 def verdicts(folder):
-    """{json file: 'Verified', 'Unsupported' or None} out of the results. A version of a block is
+    """{'blocks': {module: 'Verified' or 'Unsupported'}, 'templates': {name: the same}} out of the results. A version of a
+    block is
 
     verified      if it built in a rig that moves like in Maya, and is not to blame in any other
     unsupported   if a rig was refused because of it, and it worked in none: a block that also works only has a setting
                   that does not, and the check of the rig is what looks at settings
 
-    What custom code does wrong is not the fault of the block it is in, and a Code block has nothing else to judge. The
-    button of a template gets what the template itself did."""
+    What custom code does wrong is not the fault of the block it is in, and a Code block has nothing else to judge. A
+    template is verified in part when some of its blocks could not be built here, most of them because they need the
+    mesh of a character that is not in the repository."""
     good, bad, refused, templates = set(), set(), set(), {}
     for name, result in results(folder):
-        if 'refused' in result:
+        if result['off'] if 'refused' not in result else result['refused by']:
             templates[name] = 'Unsupported'
-        elif not (result['off'] or result['ties'] or result['failed']):
-            templates[name] = 'Verified'
+        elif 'refused' not in result:
+            templates[name] = 'In part' if result['failed'] else 'Verified'
         modules = {b['block']: b['module'] for b in result['blocks'] if not b['module'].startswith('exec_code')}
         coded = {b['block'] for b in result['blocks'] if b['code']}
         refused.update(modules[b] for b in result.get('refused by', []) if b in modules and b not in coded)
@@ -129,39 +131,21 @@ def verdicts(folder):
         if result['off'] or result['ties']:
             continue
         good.update(m for b, m in modules.items() if b not in result['failed'] and b not in result['stayed'])
-    verdict = {}
-    for path in glob.glob(os.path.join(TOOLS, 'Blocks', '*', '*', '*.json')):
-        with open(path, encoding='utf-8') as handle:
-            match = re.search(r'\bimport\s+(\w+)', json.load(handle).get('import', ''))
-        module = match.group(1) if match else ''
-        verdict[path] = 'Unsupported' if module in refused - good else 'Verified' if module in good - bad else None
-        script = os.path.join(os.path.dirname(path), module + '.py')
-        if os.path.basename(os.path.dirname(os.path.dirname(path))) == '000_Presets' and os.path.isfile(script):
-            with open(script, encoding='utf-8') as handle:
-                scene = re.search(r'(\w+)\.ma\b', handle.read())
-            verdict[path] = templates.get(scene.group(1)) if scene else None
-    return verdict
+    found = dict.fromkeys(good - bad, 'Verified')
+    found.update(dict.fromkeys(refused - good, 'Unsupported'))
+    return {'blocks': dict(sorted(found.items())), 'templates': {n: v for n, v in templates.items() if n not in ALSO}}
 
 
-def tag(folder):
-    """One line after the icon; the rest of the file stays as it is, byte by byte."""
-    count = {}
-    for path, verdict in sorted(verdicts(folder).items()):
-        with open(path, 'rb') as handle:
-            old = handle.read()
-        new = re.sub(br'^[ \t]*"Usd":[^\r\n]*\r?\n', b'', old, flags=re.M)
-        if verdict:
-            new, done = re.subn(br'^([ \t]*)"Icon":[^\r\n]*(\r?\n)',
-                                lambda m: m.group(0) + m.group(1) + b'"Usd":  "' + verdict.encode() + b'",' + m.group(2),
-                                new, count=1, flags=re.M)
-            if not done or json.loads(new.decode('utf-8'))['Usd'] != verdict:
-                raise RuntimeError('unexpected layout in ' + path)
-        if new != old:
-            with open(path, 'wb') as handle:
-                handle.write(new)
-        count.setdefault(verdict or 'Not tested', []).append(os.path.basename(path)[:-5])
-    for verdict, names in sorted(count.items()):
-        print('{} ({}): {}'.format(verdict, len(names), ', '.join(names)))
+def record(folder):
+    found = verdicts(folder)
+    with open(os.path.join(TOOLS, 'USD', 'exporter', 'tested.json'), 'w', newline='\n') as handle:
+        json.dump(found, handle, indent=1)
+        handle.write('\n')
+    for what, names in found.items():
+        for verdict in ('Verified', 'In part', 'Unsupported'):
+            those = [name for name, said in names.items() if said == verdict]
+            if those:
+                print('{} {} ({}): {}'.format(verdict, what, len(those), ', '.join(those)))
 
 
 if __name__ == '__main__':
@@ -172,5 +156,5 @@ if __name__ == '__main__':
         run(where, sys.argv[3:])
     elif what == 'show':
         show(where)
-    elif what == 'tag':
-        tag(where)
+    elif what == 'record':
+        record(where)

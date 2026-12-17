@@ -2,7 +2,6 @@
     "Name":  "tortoiseTemplate",
     "Description":  "Will Import the tortoise template",
     "Icon":  "Tortoise.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_tortoiseTemplate_v001.py",
     "import":  "import exec_tortoiseTemplate_v001",

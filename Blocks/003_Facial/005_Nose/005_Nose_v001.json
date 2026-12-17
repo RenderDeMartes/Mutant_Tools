@@ -2,7 +2,6 @@
     "Name":  "Nose",
     "Description":  "Will create a local nose rig",
     "Icon":  "Nose.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_nose_v001.py",
     "import":  "import exec_nose_v001",

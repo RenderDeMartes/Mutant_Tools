@@ -2,7 +2,6 @@
     "Name":  "L_Brow",
     "Description":  "Will create a local Brows rig",
     "Icon":  "Brows.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_brows_v001.py",
     "import":  "import exec_brows_v001",

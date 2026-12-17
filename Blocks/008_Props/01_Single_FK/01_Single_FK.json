@@ -2,7 +2,6 @@
     "Name":  "Single_FK",
     "Description":  "This will create a Single FK Ctrl + Joint, Like for COG or Single Needs",
     "Icon":  "Bone.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_single_fk_v001.py",
     "import":  "import exec_single_fk_v001",

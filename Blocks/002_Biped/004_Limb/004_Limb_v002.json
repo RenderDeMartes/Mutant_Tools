@@ -2,7 +2,6 @@
     "Name": "L_Shoulder,L_Elbow,L_Wrist",
     "Description": "This will create a Limb System (v002: matrix nodes instead of constraints, no follicles, parallel evaluation for ~2x faster playback)",
     "Icon": "Limb.png",
-    "Usd":  "Verified",
     "Enable": "True",
     "python_file": "exec_limb_v002.py",
     "import": "import exec_limb_v002",

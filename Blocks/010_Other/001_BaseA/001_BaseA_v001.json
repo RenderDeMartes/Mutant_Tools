@@ -2,7 +2,6 @@
     "Name":  "BaseA",
     "Description":  "This will create a Base to hold the rig (type A)",
     "Icon":  "BaseA.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_baseA_v001.py",
     "import":  "import exec_baseA_v001 ",

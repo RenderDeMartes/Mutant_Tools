@@ -2,7 +2,6 @@
     "Name":  "Ribbon",
     "Description":  "Creates a ribbon, Copyright (C) 2018 Orkhan Ashrafov\n",
     "Icon":  "Ribbon.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_ribbonizer_v001.py",
     "import":  "import exec_ribbonizer_v001",

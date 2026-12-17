@@ -1,6 +1,9 @@
 #include "MutantRigLibrary.h"
 
+#include "Animation/MorphTarget.h"
+#include "Animation/Skeleton.h"
 #include "ControlRigGizmoLibrary.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/Material.h"
 #include "MeshDescription.h"
@@ -31,6 +34,21 @@ void UMutantRigLibrary::StartShapeLibrary(UControlRigShapeLibrary* Library, cons
 		}
 		Library->MarkPackageDirty();
 	}
+}
+
+TArray<FName> UMutantRigLibrary::AddMorphCurves(USkeletalMesh* Mesh)
+{
+	TArray<FName> Names;
+	if (Mesh && Mesh->GetSkeleton())
+	{
+		for (const UMorphTarget* Morph : Mesh->GetMorphTargets())
+		{
+			Names.Add(Morph->GetFName());
+			Mesh->GetSkeleton()->AccumulateCurveMetaData(Morph->GetFName(), false, true);
+		}
+		Mesh->GetSkeleton()->MarkPackageDirty();
+	}
+	return Names;
 }
 
 bool UMutantRigLibrary::AddLineShape(UControlRigShapeLibrary* Library, FName Name, const TArray<FVector>& Points,

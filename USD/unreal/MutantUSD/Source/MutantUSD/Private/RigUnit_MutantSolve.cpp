@@ -83,6 +83,10 @@ struct FMutantRigBinding
 		int32 Input;
 		double Scale;
 	};
+	struct FShape
+	{
+		int32 Curve, Weight;
+	};
 
 	mrig::Program Program;
 	TWeakObjectPtr<const UMutantRigAsset> Asset;
@@ -92,6 +96,8 @@ struct FMutantRigBinding
 	TArray<FControl> Controls;
 	TArray<FJoint> Joints;
 	TArray<FChannel> Channels;
+	TArray<FShape> Shapes;
+	int32 Clock = INDEX_NONE;					// input with the time in frames, if something moves by itself
 
 	bool Fits(const UMutantRigAsset* InAsset, const URigHierarchy* InHierarchy) const
 	{
@@ -112,6 +118,10 @@ struct FMutantRigBinding
 		for (size_t Index = 0; Index < Program.inputs.size(); ++Index)
 		{
 			Inputs.Add(UTF8_TO_TCHAR(Program.inputs[Index].name.c_str()), int32(Index));
+			if (Program.inputs[Index].name.ends_with(".outTime"))
+			{
+				Clock = int32(Index);
+			}
 		}
 		for (size_t Index = 0; Index < Program.outputs.size(); ++Index)
 		{
@@ -164,6 +174,14 @@ struct FMutantRigBinding
 				Channels.Add({Element, Input, Channel.Scale});
 			}
 		}
+		for (const FMutantRigShape& Shape : InAsset->Shapes)
+		{
+			const int32 Curve = InHierarchy->GetIndex(FRigElementKey(Shape.Curve, ERigElementType::Curve)), Weight = Find(Outputs, Shape.Output);
+			if (Curve != INDEX_NONE && Weight != INDEX_NONE)
+			{
+				Shapes.Add({Curve, Weight});
+			}
+		}
 		return true;
 	}
 
@@ -206,8 +224,12 @@ struct FMutantRigBinding
 		return mrig::scaled_rows(Rotation, {S.X, S.Y, S.Z}, {T.X, T.Y, T.Z});
 	}
 
-	void Run(URigHierarchy* InHierarchy)
+	void Run(URigHierarchy* InHierarchy, double Seconds)
 	{
+		if (Clock != INDEX_NONE)
+		{
+			Program.set(Clock, Seconds * Asset->FramesPerSecond);
+		}
 		for (const FChannel& Channel : Channels)
 		{
 			const FRigControlValue Value = InHierarchy->GetControlValue(Channel.Element, ERigControlValueType::Current);
@@ -257,6 +279,10 @@ struct FMutantRigBinding
 			const M4 World = mrig::mmul(Joint.ToBone, mrig::m4(Program.output(Joint.World)));
 			InHierarchy->SetGlobalTransform(Joint.Bone, ToTransform(SwapColumns(World)), true);
 		}
+		for (const FShape& Shape : Shapes)
+		{
+			InHierarchy->SetCurveValueByIndex(Shape.Curve, float(*Program.output(Shape.Weight)));
+		}
 	}
 };
 
@@ -279,5 +305,5 @@ FRigUnit_MutantSolve_Execute()
 		}
 		WorkData.Binding = Binding;
 	}
-	WorkData.Binding->Run(Hierarchy);
+	WorkData.Binding->Run(Hierarchy, ExecuteContext.GetAbsoluteTime<double>());
 }

@@ -15,12 +15,12 @@ from .exporter import blocks, export_graph, export_usd
 WINDOW = 'mutantUsdWindow'
 NAME, FILE, MESHES, LOG = (WINDOW + part for part in ('Name', 'File', 'Meshes', 'Log'))
 FOLDER = 'mutantUsdFolder'              # optionVar: where the last export went
-WHICH = ('Every skinned mesh', 'Selected meshes', 'None, only the rig')
+WHICH = ('Every mesh of the rig', 'Selected meshes', 'None, only the rig')
 COLORS = {'error': (0.4, 0.14, 0.13), 'warning': (0.42, 0.33, 0.1), 'done': (0.2, 0.42, 0.26), 'note': (0.3, 0.3, 0.3)}
 LEFT_OUT = {
     'joints': 'Joints that are not in the file, because their names do not end in _Bnd or _Skl',
     'controls': 'Controls that are not in the file, because their names do not end in _Ctrl',
-    'meshes': 'Meshes that are not in the file, because they are not skinned to joints that are in it'}
+    'meshes': 'Meshes that are not in the file, because they neither follow joints that are in it nor hang from the rig'}
 
 
 class Stopped(Exception):
@@ -95,18 +95,27 @@ def listed(names, most=6):
 
 # what the buttons do: each returns [(kind, text)] to show -----------------------------------
 def look():
-    """What the tags of the blocks say"""
+    """How the blocks of the scene did in the tests, or without any how the templates did"""
     built = blocks.in_scene()
     if not built:
-        return [('note', 'No blocks in this scene. Export works with any rig of Mutant Tools, also without them')]
+        said, known = [('note', 'No blocks in this scene. Export works with any rig of Mutant Tools, also without them')], {}
+        for name, verdict in blocks.tested()['templates'].items():
+            known.setdefault(verdict, []).append(name)
+        for verdict, kind, text in ((blocks.VERIFIED, 'done', 'Templates that work outside Maya'),
+                                    (blocks.IN_PART, 'warning', 'Templates that work as far as they could be tested, some of '
+                                                                'their blocks need the mesh of a character'),
+                                    (blocks.UNSUPPORTED, 'error', 'Templates that only work in Maya')):
+            if verdict in known:
+                said.append((kind, '{}:\n{}'.format(text, listed(sorted(known[verdict]), 40))))
+        return said
     groups, said = {}, []
     for block in built:
         groups.setdefault(block['usd'], []).append(block['title'])
-    for tag, kind, text in ((blocks.UNSUPPORTED, 'error', 'Only work in Maya, a rig with them cannot be exported'),
-                            (blocks.UNTESTED, 'warning', 'Not tested yet, the check of the rig will tell'),
-                            (blocks.VERIFIED, 'done', 'Work outside Maya')):
-        if tag in groups:
-            said.append((kind, '{}:\n{}'.format(text, listed(sorted(set(groups[tag])), 40))))
+    for verdict, kind, text in ((blocks.UNSUPPORTED, 'error', 'Only work in Maya, a rig with them cannot be exported'),
+                                (blocks.UNTESTED, 'warning', 'Not tested yet, the check of the rig will tell'),
+                                (blocks.VERIFIED, 'done', 'Work outside Maya')):
+        if verdict in groups:
+            said.append((kind, '{}:\n{}'.format(text, listed(sorted(set(groups[verdict])), 40))))
     code = [block['block'] for block in built if block['code']]
     if code:
         said.append(('note', 'With custom code, the check of the rig will tell: ' + listed(code)))
@@ -179,10 +188,11 @@ def _export(path):
     report, shown = rig['report'], sum(1 for info in rig['controls'].values() if not info.get('guide'))
     said = [('done', '{}\n{} controls, {} joints{}'.format(
         path or 'This rig moves outside Maya like it does here', shown, len(rig['joints']), ''.join(
-            '\n{}: {} points'.format(mesh['name'], len(mesh['points'])) for mesh in rig['meshes'])))]
+            '\n{}: {} points{}'.format(mesh['name'], len(mesh['points']), ', {} blend shapes'.format(
+                len(mesh['shapes'])) if mesh['shapes'] else '') for mesh in rig['meshes'])))]
     said += [('warning', '{}: {}'.format(LEFT_OUT[what], listed(nodes))) for what, nodes in sorted(report['left out'].items())]
     if meshes is None and not rig['meshes']:
-        said.append(('warning', 'No mesh is skinned to this rig, so it goes out without a character'))
+        said.append(('warning', 'No mesh follows this rig, so it goes out without a character'))
     if report['ties']:
         said.append(('note', 'In an exact half turn these may go to the other side than in Maya: ' + listed(report['ties'])))
     untested = sorted(set(report['not tested'] + report['code']))

@@ -22,6 +22,7 @@ import recorded                                                 # noqa: E402
 from mutant_usd_blender import build, live                      # noqa: E402
 from mutant_usd_blender.names import ORDERS, TRS                # noqa: E402
 from mutant_usd import rig_stage                                # noqa: E402
+from mutant_usd.host import MutantRig                           # noqa: E402
 
 IMAGES = sys.argv[sys.argv.index('--') + 1] if '--' in sys.argv else None
 
@@ -187,6 +188,7 @@ def main():
     reopen(obj, work, failed)
     shot(failed)
     character(work, failed)
+    breathing(failed)
     for title, name in (('built the SN way', 'biped_sn'), ('game template, with a face', 'game')):
         print(title)
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -525,6 +527,29 @@ def character(work, failed):
         if worst[name][0] > limit or turned > 0.01:
             failed.append('character ' + name)
     face(obj, work, failed)
+
+
+def breathing(failed):
+    """A spine that moves by itself: the bones at other frames, against the solver."""
+    path = recorded.example('minotaur.usd')
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.mutant.import_usd_rig(filepath=path)
+    scene, obj, rig, rest = bpy.context.scene, bpy.context.object, MutantRig.open(path), None
+    plug = next(tuple(info['plug']) for attrs in rig.channels.values() for name, info in attrs.items() if name == 'BreathAuto')
+    set_plug(obj, find_places(obj), plug, 1.0)
+    rig.solver.set(*plug, 1.0)
+    for frame in (0, 10, 27, 175):
+        scene.frame_set(frame)
+        rig.set_time(frame / scene.render.fps)
+        rig.evaluate()
+        bones = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).pose.bones
+        exact = {j['name']: Vector(rig.joint(j['name'])[12:15]) for j in rig.joints}
+        rest = rest or exact
+        worst = max((bones[name].head - at).length for name, at in exact.items())
+        moved = max((at - rest[name]).length for name, at in exact.items())
+        print('  breath at frame {}: moved {:.3f} cm, bones {:.5f} cm away'.format(frame, moved, worst))
+        if worst > 0.01 or (frame and moved < 0.01):
+            failed.append('breath at frame {}'.format(frame))
 
 
 def reopen(obj, work, failed):

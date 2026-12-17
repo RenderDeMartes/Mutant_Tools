@@ -2,7 +2,6 @@
     "Name": "Neck,Head",
     "Description": "This will create a Neck and a Head System (v003: neck joints start on the Neck guide, matrix based for faster playback, squash and stretch, Default/SN orients)",
     "Icon": "HeadNeck.png",
-    "Usd":  "Verified",
     "Enable": "True",
     "python_file": "exec_head_v003.py",
     "import": "import exec_head_v003",

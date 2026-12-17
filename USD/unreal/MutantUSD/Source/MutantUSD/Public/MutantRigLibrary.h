@@ -5,6 +5,7 @@
 #include "MutantRigLibrary.generated.h"
 
 class UControlRigShapeLibrary;
+class USkeletalMesh;
 
 /** What the importer (Content/Python/mutant_usd_unreal.py) cannot do from Python. */
 UCLASS()
@@ -21,4 +22,8 @@ public:
 	/** Makes a shape library draw with the materials of another one and forget its shapes. */
 	UFUNCTION(BlueprintCallable, Category = "Mutant")
 	static void StartShapeLibrary(UControlRigShapeLibrary* Library, const UControlRigShapeLibrary* Source);
+
+	/** Tells the skeleton of a mesh which curves move its morph targets. Returns their names. */
+	UFUNCTION(BlueprintCallable, Category = "Mutant")
+	static TArray<FName> AddMorphCurves(USkeletalMesh* Mesh);
 };

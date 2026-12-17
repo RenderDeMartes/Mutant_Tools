@@ -3,11 +3,12 @@
     import mutant_usd_unreal
     mutant_usd_unreal.import_rig('C:/.../examples/biped_body.usd', '/Game/Biped')
 
-Makes, in that folder: the skeletal mesh and skeleton, the compiled rig, a shape
-library with the control curves, and the Control Rig: one space (null) and one
-control per Maya control, the same channels, and a graph with one node, Mutant
-Solve, that runs the rig. Importing again updates those same assets, so the
-sequences that use them keep their animation.
+Makes, in that folder: the skeletal mesh with its morph targets, its skeleton and
+materials, the compiled rig, a shape library with the control curves, and the
+Control Rig: one space (null) and one control per Maya control, the same
+channels, and a graph with one node, Mutant Solve, that runs the rig. Importing
+again updates those same assets, so the sequences that use them keep their
+animation, and the mesh keeps the materials somebody gave it here.
 """
 import os
 import sys
@@ -52,7 +53,7 @@ def import_rig(path, folder=None):
     with unreal.ScopedSlowTask(5, 'Importing ' + rig.name) as task:
         task.make_dialog(True)
         task.enter_progress_frame(1, 'Skeletal mesh')
-        mesh = import_mesh(stage, rig, folder)
+        mesh, morphs = import_mesh(stage, rig, folder)
         task.enter_progress_frame(1, 'Control shapes')
         shapes = make_shapes(rig, folder)
         task.enter_progress_frame(1, 'Control Rig')
@@ -70,9 +71,11 @@ def import_rig(path, folder=None):
         if mesh:
             blueprint.set_preview_mesh(mesh)
             hierarchy.import_bones(mesh.skeleton)
+            for morph in morphs:
+                hierarchy.add_curve(morph, 0.0)
         channels = make_controls(rig, shapes, hierarchy)
         task.enter_progress_frame(1, 'Compiled rig')
-        asset = make_asset(rig, folder, channels)
+        asset = make_asset(rig, folder, channels, morphs)
         task.enter_progress_frame(1, 'Graph')
         make_graph(blueprint, asset)
         blueprint.set_auto_vm_recompile(True)
@@ -80,6 +83,10 @@ def import_rig(path, folder=None):
         for made in [shapes, asset, blueprint] + ([mesh, mesh.skeleton, mesh.physics_asset] if mesh else []):
             if made:
                 unreal.EditorAssetLibrary.save_loaded_asset(made, only_if_is_dirty=False)
+        if mesh:
+            for part in ('Materials', 'Textures'):
+                if unreal.EditorAssetLibrary.does_directory_exist('{}/SK_{}/{}'.format(folder, rig.name, part)):
+                    unreal.EditorAssetLibrary.save_directory('{}/SK_{}/{}'.format(folder, rig.name, part))
     return blueprint
 
 
@@ -90,12 +97,13 @@ def transform(m):
 
 # skeletal mesh ---------------------------------------------------------------------
 def import_mesh(stage, rig, folder):
-    """Unreal wants one root bone and no mirrored or scaled rest pose, so it gets a skeleton made for it."""
+    """(skeletal mesh, {morph target: node with its weight}). Unreal wants one root bone and no mirrored or scaled rest
+    pose, so it gets a skeleton made for it."""
     from pxr import Gf, Sdf, Usd, UsdGeom, UsdSkel, Vt
     sources = rig_stage.meshes(stage)
     if not sources:
-        unreal.log_warning('The file has no skinned mesh: the Control Rig will have no bones')
-        return None
+        unreal.log_warning('The file has no meshes: the Control Rig will have no bones')
+        return None, {}
     name = 'SK_' + rig.name
     path = os.path.join(tempfile.mkdtemp(), name + '.usda')         # Unreal keeps the path, for its Reimport
     out = Usd.Stage.CreateNew(path)
@@ -118,6 +126,11 @@ def import_mesh(stage, rig, folder):
     skeleton.CreateRestTransformsAttr([Gf.Matrix4d(*m) for m in rests])
     UsdSkel.BindingAPI.Apply(root.GetPrim())
     place = {joint: number for number, joint in enumerate(['root'] + [j['name'] for j in rig.joints])}
+    for look in (look for source in sources for look in source['materials']):
+        if look['texture'] and '<UDIM>' not in look['texture'] and not os.path.exists(look['texture']):
+            unreal.log_warning('{}: there is no image at {}'.format(look['name'], look['texture']))
+            look['texture'] = ''
+    looks, morphs = rig_stage.write_materials(out, sources, root.GetPath()), {}
     for source in sources:
         mesh = UsdGeom.Mesh.Define(out, '/{}/{}'.format(name, source['name']))
         mesh.CreatePointsAttr(source['points'])
@@ -145,11 +158,18 @@ def import_mesh(stage, rig, folder):
                                'Influences is on in the project'.format(source['name'], size, INFLUENCES))
         if source['dual']:
             unreal.log_warning('{} was made for dual quaternion skinning, Unreal will skin it linearly'.format(source['name']))
+        if source['shapes']:
+            names = {s['node']: morph_name(s['name'], source['name'], morphs) for s in source['shapes']}
+            morphs.update((name, node) for node, name in names.items())
+            rig_stage.write_shapes(skin, source['shapes'], names)
+        if source['materials']:
+            rig_stage.bind_materials(mesh, source, looks)
     out.GetRootLayer().Save()
+    assigned = own_materials(folder, name)
 
     options = unreal.UsdStageImportOptions()
     for key, value in (('import_actors', False), ('import_geometry', True), ('import_skeletal_animations', False),
-                       ('import_level_sequences', False), ('import_materials', False),
+                       ('import_level_sequences', False), ('import_materials', bool(looks)),
                        ('prim_path_folder_structure', False)):
         options.set_editor_property(key, value)
     task = unreal.AssetImportTask()
@@ -159,8 +179,40 @@ def import_mesh(stage, rig, folder):
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     for made in task.get_objects():
         if isinstance(made, unreal.SkeletalMesh):
-            return made
+            slots, used = list(made.materials), []
+            for slot in slots:                              # they come as 0, 1, 2 with MI_<material>, or with none
+                label = slot.material_interface.get_name()[3:] if slot.material_interface else ''
+                label = label if label in looks else 'No_Material'
+                used.append(label)
+                label += '_{}'.format(used.count(label)) if used.count(label) > 1 else ''
+                slot.material_slot_name = label
+                slot.material_interface = assigned.get(label, slot.material_interface)
+            made.set_editor_property('materials', slots)
+            kept = {str(morph) for morph in unreal.MutantRigLibrary.add_morph_curves(made)}
+            lost = sorted(set(morphs) - kept)
+            if lost:
+                unreal.log_warning('Unreal left out these blend shapes: ' + ', '.join(lost))
+            return made, {morph: node for morph, node in morphs.items() if morph in kept}
     raise RuntimeError('Unreal did not make a skeletal mesh out of ' + path)
+
+
+def morph_name(shape, mesh, taken):
+    """Morph targets and curves share their names with the whole character, and capitals do not count."""
+    taken = {name.lower() for name in taken}
+    for name in [shape, '{}_{}'.format(mesh, shape)] + ['{}_{}_{}'.format(mesh, shape, n) for n in range(2, 100)]:
+        if name.lower() not in taken:
+            return name
+
+
+def own_materials(folder, name):
+    """{slot: material} of the mesh that an earlier import left there, the ones that did not come with it."""
+    path = '{0}/{1}/SkeletalMeshes/{1}'.format(folder, name)
+    mesh = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
+    if not isinstance(mesh, unreal.SkeletalMesh):
+        return {}
+    imported = ('{}/{}/Materials/'.format(folder, name), '/Engine/', '/USD')
+    return {str(slot.material_slot_name): slot.material_interface for slot in mesh.materials
+            if slot.material_interface and not slot.material_interface.get_path_name().startswith(imported)}
 
 
 # controls --------------------------------------------------------------------------
@@ -276,7 +328,7 @@ def make_channel(controller, control, attr, info):
     return key, scale
 
 
-def make_asset(rig, folder, channels):
+def make_asset(rig, folder, channels, morphs):
     asset = own_asset('Rig_' + rig.name, folder, unreal.MutantRigAsset)
     path = os.path.join(tempfile.mkdtemp(), rig.name + '.mrig')
     with open(path, 'wb') as handle:
@@ -297,6 +349,14 @@ def make_asset(rig, folder, channels):
         item.channel, item.input, item.scale = name, plug, scale
         items.append(item)
     asset.channels = items
+    shapes = []
+    for morph, node in morphs.items():
+        item = unreal.MutantRigShape()
+        item.curve, item.output = morph, node + '.weight'
+        shapes.append(item)
+    asset.shapes = shapes
+    if rig.clock:
+        asset.frames_per_second = rig.graph[rig.clock]['values']['framesPerSecond']
     return asset
 
 

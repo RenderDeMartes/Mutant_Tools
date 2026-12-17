@@ -2,7 +2,6 @@
     "Name":  "ChangeColors",
     "Description":  "Change Colors",
     "Icon":  "ChangeColors.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_change_colors_v001.py",
     "import":  "import exec_change_colors_v001",

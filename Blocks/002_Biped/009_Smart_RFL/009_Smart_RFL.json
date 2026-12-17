@@ -2,7 +2,6 @@
     "Name":  "Smart_RFL",
     "Description":  "Will create a fancy RFL system for current Feet",
     "Icon":  "RFL.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_smart_rfl_v001.py",
     "import":  "import exec_smart_rfl_v001",

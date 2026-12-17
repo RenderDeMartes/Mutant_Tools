@@ -2,7 +2,6 @@
     "Name":  "Proxy_Attr",
     "Description":  "Will duplicate and connect all proxy attrs from desire transform",
     "Icon":  "ProxyAttr.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_proxy_attr_v001.py",
     "import":  "import exec_proxy_attr_v001",

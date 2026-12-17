@@ -2,7 +2,6 @@
     "Name":  "C_SteeringWheel",
     "Description":  "This will create a steering wheel controller",
     "Icon":  "SteeringWheel.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_steering_wheel_v001.py",
     "import":  "import exec_steering_wheel_v001",

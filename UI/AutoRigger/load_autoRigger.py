@@ -383,34 +383,14 @@ class DraggableButton(QtWidgets.QPushButton):
 		exec_func = getattr(drag, 'exec_', drag.exec)
 		exec_func(QtCore.Qt.MoveAction)
 
-# "Usd" key of a block json, written by USD/tests/templates.py: (color of the dot on its button, line in its tooltip)
-USD_TAGS = {
-	'Verified': ('#4caf6d', 'works in Blender and Unreal'),
-	'Unsupported': ('#d0564c', 'only works in Maya'),
-}
-
-
 class DraggableTabButton(QtWidgets.QPushButton):
 	"""Tab button that can be dragged into the side panel to create a block at a specific position."""
-	def __init__(self, json_path, usd_tag=None, *args, **kwargs):
+	def __init__(self, json_path, *args, **kwargs):
 		super(DraggableTabButton, self).__init__(*args, **kwargs)
 		self.json_path = json_path
-		self.usd_tag = usd_tag
 		self.setAttribute(QtCore.Qt.WA_AlwaysShowToolTips, True)
 		self.setMouseTracking(True)
 		self._tooltip_timer = None
-
-	def paintEvent(self, event):
-		"""The icon, and a dot that says if the block can be exported to USD. No dot: nobody tested it."""
-		super(DraggableTabButton, self).paintEvent(event)
-		if self.usd_tag not in USD_TAGS:
-			return
-		painter = QtGui.QPainter(self)
-		painter.setRenderHint(QtGui.QPainter.Antialiasing)
-		painter.setPen(QtGui.QPen(QtGui.QColor(43, 43, 43), 1.5))
-		painter.setBrush(QtGui.QColor(USD_TAGS[self.usd_tag][0]))
-		painter.drawEllipse(QtCore.QRectF(self.width() - 11, self.height() - 11, 8, 8))
-		painter.end()
 
 	def enterEvent(self, event):
 		"""Show tooltip when mouse enters the button."""
@@ -1784,14 +1764,13 @@ class AutoRigger(QtMutantWindow.Qt_Mutant):
 		help_text = ''
 		if isinstance(block_data.get('attrs'), dict):
 			help_text = block_data['attrs'].get('Help_string', '')
-		usd = '<p style="margin:4px 0 0 0;">USD: {}</p>'.format(USD_TAGS.get(block_data.get('Usd'), ('', 'not tested'))[1])
 
 		if help_text:
 			# Add block name as a heading above the help HTML
 			help_html = self._help_html(help_text, compact=True)
-			return '<html><body><p style="margin:0 0 4px 0;"><b>{}</b></p>{}{}</body></html>'.format(name, help_html.replace('<html><body>', '').replace('</body></html>', ''), usd)
+			return '<html><body><p style="margin:0 0 4px 0;"><b>{}</b></p>{}</body></html>'.format(name, help_html.replace('<html><body>', '').replace('</body></html>', ''))
 		# No help, show name and description
-		return '<html><body><p style="margin:0 0 2px 0;"><b>{}</b></p><p style="margin:0;">{}</p>{}</body></html>'.format(name, description, usd)
+		return '<html><body><p style="margin:0 0 2px 0;"><b>{}</b></p><p style="margin:0;">{}</p></body></html>'.format(name, description)
 
 	#-------------------------------------------------------------------
 	def create_block_buttons(self):
@@ -1903,7 +1882,7 @@ class AutoRigger(QtMutantWindow.Qt_Mutant):
 					else:
 						block_name = os.path.basename(block_file).split('_')[1].replace('.json', '')
 					
-					button = DraggableTabButton(block_file, block.get('Usd'))
+					button = DraggableTabButton(block_file)
 					button.clicked.connect(partial(self.create_new_block, block_file))
 					button.setToolTip(self._block_tooltip_html(block))
 					button.setToolTipDuration(20000)
@@ -2008,7 +1987,7 @@ class AutoRigger(QtMutantWindow.Qt_Mutant):
 		matches.sort(key=lambda bf: str(bf[0].get('Name', '')).lower())
 
 		for block, block_file in matches:
-			button = DraggableTabButton(block_file, block.get('Usd'))
+			button = DraggableTabButton(block_file)
 			button.clicked.connect(partial(self.create_new_block, block_file))
 			button.setToolTip(self._block_tooltip_html(block))
 			button.setToolTipDuration(20000)

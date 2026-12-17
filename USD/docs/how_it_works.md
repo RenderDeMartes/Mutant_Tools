@@ -17,7 +17,8 @@ nothing of this runs in there once the file is written.
 ```
 /Biped                  SkelRoot
 /Biped/Skeleton         UsdSkel skeleton of the bind joints, readable by any USD application
-/Biped/Geometry/<mesh>  the character: meshes skinned to that skeleton, plain UsdSkel too
+/Biped/Geometry/<mesh>  the character: meshes skinned to that skeleton, plain UsdSkel too, with their blend shapes
+/Biped/Materials/<name> UsdPreviewSurface materials
 /Biped/Controls/<name>  the curves of a control, and a channels: attribute for each animator channel
 /Biped/Graph/<node>     the rig: one prim per Maya node, its values as inputs: and its wires as USD connections
 ```
@@ -33,6 +34,14 @@ where the mesh was bound, so the exporter measures it: it moves the box around t
 has moved since the bind, and stops above 0.05 cm.
 
 Joints with other names that a mesh follows are added to the skeleton, and to the graph.
+
+A mesh without a skin follows the first thing above it that moves. If that is a joint of the file, the mesh is skinned to it.
+If not, a joint called `<that>_Rigid` is made in the file, with a clean rest pose where the mesh is, because neither
+application wants a bone that rests scaled or mirrored. Every application then sees one more skinned mesh.
+
+A blend shape is stored as a UsdSkel one, and its weight is one more value of the graph: a node with the name of the shape and
+a `weight`, with the wire it had in Maya. An in-between is a shape of its own, with a curve that says how much of it there is
+at each weight. The shapes are measured against the mesh at rest, so one that was on during the export is taken out first.
 
 ## From Maya nodes to a solver
 
@@ -70,10 +79,14 @@ thousandth. Two things are not held against a rig:
   lot more of that: the twist of a straight leg hangs from it. So the IK is compared by itself, with a tenth of a degree, and
   what follows gets the bend Maya has.
 
+The weights of the blend shapes are compared like the places, and where something moves with the time of the scene, each
+pose is at another frame.
+
 When a joint is off, the check connects the IK handles to their chains again and looks once more. In a rig that has just been
 built, Maya can still know a chain as it was when its handle was made, and gives another pose than after opening the scene.
 
-The tags of the blocks come from the same check, run over the templates of Mutant Tools by `tests/templates.py`.
+What is known about each block, in `exporter/tested.json`, comes from the same check, run over the templates of Mutant Tools by
+`tests/templates.py`.
 
 ## How Maya behaves
 
@@ -90,6 +103,8 @@ What the solver had to reproduce, found by comparing with Maya node by node:
   when that line can fold no further it turns and goes on. A middle joint that rests almost straight gets its side from this.
   When that first line ends with one bone on the other, but for the tolerance of the solver (a hundred thousandth of the
   squared length), the values go in a straight line to the pose where they are.
+- `closestPointOnSurface` looks around a closed surface as if it had no border: a point on the seam can go to either side of
+  it.
 - The single chain IK takes the stretched matrix of its space for a rotation as it is, with the formula that reads a
   quaternion out of a matrix. Only the scale of the handle itself is left out.
 - The spline IK puts the end of each bone on the curve measured in a straight line, not along the curve. Between its two

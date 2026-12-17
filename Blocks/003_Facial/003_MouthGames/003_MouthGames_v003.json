@@ -2,7 +2,6 @@
     "Name": "Mouth",
     "Description": "Create JaW and Lips System for Games",
     "Icon": "MouthGames.png",
-    "Usd":  "Verified",
     "Enable": "True",
     "python_file": "exec_mouthgames_v003.py",
     "import": "import exec_mouthgames_v003",

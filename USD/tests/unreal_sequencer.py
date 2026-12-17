@@ -179,7 +179,74 @@ def steps():
         moved = xmath.length((at.x - rest.x, at.y - rest.y, at.z - rest.z))
         say('frame {:2d}: baked, hand moved {:.3f} cm, worst bone {:.5f} cm ({})'.format(frame, moved, *worst))
         failed = failed or worst[0] > 0.01 or (moved > 10.0) != (x != 0.0 and not fk)
-    say('FAILED' if failed else 'all good')
+    moved = yield from morphs(worlds, tools)
+    say('FAILED' if failed or not moved else 'all good')
+
+
+def morphs(worlds, tools):
+    """Does the head move a blend shape of the Chin while a shot plays in a game? True if it does."""
+    unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+    yield from range(5)
+    world, folder = worlds.get_editor_world(), FOLDER + '/Character'
+    actor = spawn(unreal.SkeletalMeshActor)
+    actor.skeletal_mesh_component.set_skinned_asset_and_update(
+        unreal.load_asset(folder + '/SK_Biped/SkeletalMeshes/SK_Biped'))
+    spawn(unreal.DirectionalLight, turn=(0.0, -40.0, -100.0))
+    shot = tools.create_asset('Morphs', SCRATCH, unreal.LevelSequence, unreal.LevelSequenceFactoryNew())
+    shot.set_display_rate(unreal.FrameRate(30, 1))
+    shot.set_playback_start(0)
+    shot.set_playback_end(21)
+    binding = shot.add_possessable(actor)
+    unreal.LevelSequenceEditorBlueprintLibrary.open_level_sequence(shot)
+    yield from range(10)
+    controls.find_or_create_control_rig_track(
+        world, shot, unreal.load_asset(folder + '/CR_Biped').get_control_rig_class(), binding)
+    yield from range(10)
+    rig = controls.get_control_rigs(shot)[0].control_rig
+    for frame, x in ((0, 0.0), (20, 4.0)):
+        value = unreal.EulerTransform()
+        value.location, value.scale = [x, 0.0, 0.0], [1.0, 1.0, 1.0]
+        controls.set_local_control_rig_euler_transform(shot, rig, 'Head_Ctrl', unreal.FrameNumber(frame), value)
+        yield
+    make_camera(world)
+    spawn(unreal.LevelSequenceActor).set_sequence(shot)
+    unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).editor_play_simulate()
+    while not worlds.get_game_world():
+        yield
+    yield from range(20)
+    game, solver, worst, strongest = worlds.get_game_world(), MutantRig.open(recorded.saved('character.usd')), 0.0, 0.0
+    player, live, camera = (unreal.GameplayStatics.get_all_actors_of_class(game, kind)[0] for kind in (
+        unreal.LevelSequenceActor, unreal.SkeletalMeshActor, unreal.SceneCapture2D))
+    rest = solver.joint('Head_Bnd')[12]
+    for frame in (20, 5, 0):
+        player.sequence_player.set_playback_position(unreal.MovieSceneSequencePlaybackParams(
+            frame=unreal.FrameTime(unreal.FrameNumber(frame)), position_type=unreal.MovieScenePositionType.FRAME,
+            update_method=unreal.UpdatePositionMethod.SCRUB))
+        yield from range(5)
+        x = live.skeletal_mesh_component.get_socket_location('Head_Bnd').x - rest
+        for _ in range(2000):                       # a mesh that was just imported does not move until it is compiled
+            if frame != 20 or x > 3.9:
+                break
+            yield
+            x = live.skeletal_mesh_component.get_socket_location('Head_Bnd').x - rest
+        solver.reset()
+        solver.solver.set('Head_Ctrl', 'translateX', x)
+        solver.evaluate()
+        playing = live.skeletal_mesh_component.get_anim_instance()
+        active = {str(n) for n in playing.get_active_curve_names(unreal.AnimCurveType.MORPH_TARGET_CURVE)}
+        mine = {name: playing.get_curve_value(name) if name in active else 0.0 for name in solver.shapes}
+        say('frame {:2d}: head moved {:.2f} cm, morph targets in a game {}'.format(frame, x, {name: round(value, 3) for name, value in mine.items()}))
+        worst = max([worst] + [abs(mine[name] - solver.shape(name)) for name in mine])
+        strongest = max([strongest] + list(mine.values()))
+        lens = camera.capture_component2d
+        lens.capture_scene()
+        unreal.RenderingLibrary.export_render_target(
+            game, lens.texture_target, os.path.dirname(recorded.saved('')), 'unreal_morphs_{}.png'.format(frame))
+    unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).editor_request_end_play()
+    while worlds.get_game_world():
+        yield
+    say('morph targets in a game: {:.5f} away from the solver'.format(worst))
+    return worst < 1e-3 and strongest > 0.9
 
 
 def tick(_):

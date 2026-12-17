@@ -2,7 +2,6 @@
     "Name":  "Jaw",
     "Description":  "Will create jaw rig",
     "Icon":  "Jaw.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_jaw_v001.py",
     "import":  "import exec_jaw_v001",

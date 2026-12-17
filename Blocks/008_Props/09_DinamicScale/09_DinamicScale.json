@@ -2,7 +2,6 @@
     "Name":  "DinamicScale",
     "Description":  "Add Size Attrs and Extra Scale to Base",
     "Icon":  "ExtraScales.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_dinamic_scale_v001.py",
     "import":  "import exec_dinamic_scale_v001",

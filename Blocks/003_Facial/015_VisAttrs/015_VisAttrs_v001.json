@@ -2,7 +2,6 @@
     "Name":  "VisAttrs",
     "Description":  "This will create a ctrl to hold vis attrs",
     "Icon":  "VisAttrs.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_visattrs_v001.py",
     "import":  "import exec_visattrs_v001",

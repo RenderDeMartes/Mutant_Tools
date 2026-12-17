@@ -2,7 +2,6 @@
     "Name":  "L_Cheecks",
     "Description":  "Will create a local Cheeck rig",
     "Icon":  "CheeksAdvance.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_cheeks_advance_v001.py",
     "import":  "import exec_cheeks_advance_v001",

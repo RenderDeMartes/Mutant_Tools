@@ -2,7 +2,6 @@
     "Name":  "PropTemplate",
     "Description":  "Create hero props guides",
     "Icon":  "HeroPropTemplate.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_heroprop_template_v001.py",
     "import":  "import exec_heroprop_template_v001",

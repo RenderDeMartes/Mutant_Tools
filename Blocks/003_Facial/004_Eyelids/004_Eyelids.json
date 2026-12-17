@@ -2,7 +2,6 @@
     "Name":  "L_Eyelids",
     "Description":  "Eyelids Setup by Marco Giordano video\n",
     "Icon":  "Eyes.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_eyelids_v001.py",
     "import":  "import exec_eyelids_v001",

@@ -2,7 +2,6 @@
     "Name": "L_Hip,L_Knee,L_Ankle,L_Ball",
     "Description": "Create a Quadruped Leg (v002: matrix nodes instead of constraints, no follicles, parallel evaluation, bendy curve, leg / controllers scale, Foot v002 ready)",
     "Icon": "Quad_Limb.png",
-    "Usd":  "Verified",
     "Enable": "True",
     "python_file": "exec_quadlimb_v002.py",
     "import": "import exec_quadlimb_v002",

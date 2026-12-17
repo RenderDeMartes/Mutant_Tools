@@ -2,7 +2,6 @@
     "Name":  "L_FootBox",
     "Description":  "Create foot boxes geos for the foot block",
     "Icon":  "FootBox.png",
-    "Usd":  "Verified",
     "Enable":  "True",
     "python_file":  "exec_footbox_v001.py",
     "import":  "import exec_footbox_v001",

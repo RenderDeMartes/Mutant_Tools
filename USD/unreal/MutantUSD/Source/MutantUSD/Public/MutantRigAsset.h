@@ -36,6 +36,20 @@ struct MUTANTUSD_API FMutantRigChannel
 	double Scale = 1.0;
 };
 
+/** A curve of the Control Rig, the weight of a morph target, that the rig moves. */
+USTRUCT(BlueprintType)
+struct MUTANTUSD_API FMutantRigShape
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mutant")
+	FName Curve;
+
+	/** Output of the rig, "node.attribute". */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mutant")
+	FString Output;
+};
+
 /** A rig exported from Mutant Tools, compiled. The Mutant Solve node runs it. */
 UCLASS(BlueprintType)
 class MUTANTUSD_API UMutantRigAsset : public UObject
@@ -52,6 +66,13 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mutant")
 	TArray<FMutantRigChannel> Channels;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mutant")
+	TArray<FMutantRigShape> Shapes;
+
+	/** Of the Maya scene. Something that moves by itself, like a breath, counts time in its frames. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mutant")
+	double FramesPerSecond = 24.0;
 
 	/** Reads a compiled rig from disk into this asset. */
 	UFUNCTION(BlueprintCallable, Category = "Mutant")
