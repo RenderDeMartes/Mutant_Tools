@@ -99,8 +99,8 @@ version: Windows does not let go of the solver library while Blender is open.
    `import mutant_usd_unreal; mutant_usd_unreal.import_rig('C:/path/hero.usd', '/Game/Hero')`
 3. Put the skeletal mesh in a Level Sequence and add `CR_Hero` as its Control Rig.
 
-Importing again into the same folder updates the assets, and the sequences that use them keep their animation. Rigs imported
-with version 0.1.0 of the plugin have to be imported again with this one.
+Importing again into the same folder updates the assets, and the sequences that use them keep their animation. After
+updating the plugin, import the rigs again.
 
 ### Without any application
 

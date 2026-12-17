@@ -26,7 +26,7 @@ from . import build, live                                       # noqa: E402
 bl_info = {
     'name': 'Mutant USD Rig',
     'author': 'Blue Tape Rigging',
-    'version': (0, 2, 0),
+    'version': (0, 1, 0),
     'blender': (5, 0, 0),
     'location': 'File > Import, 3D View > Sidebar > Mutant',
     'description': 'Import rigs exported from Mutant Tools as USD and animate them live',
