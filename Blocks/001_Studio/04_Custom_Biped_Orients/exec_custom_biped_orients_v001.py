@@ -216,18 +216,25 @@ def build_custom_biped_orients_block():
 
         print('Custom Biped Orients: {} orient fix applied.'.format(section_name))
 
+    # the Smart Hand ctrl follows its wrist: the constraint comes off while the orients change, each hand on
+    # its own (a rig can have only one)
+    def _free_smart_hands():
+        for side in ['L', 'R']:
+            constraint = '{}_Hand_Middle_03_Smart_Ctrl_Root_Grp_parentConstraint1'.format(side)
+            if cmds.objExists(constraint):
+                cmds.delete(constraint)
+
+    def _constrain_smart_hands():
+        for side in ['R', 'L']:
+            wrist_ctrl = '{}_Hand_Wrist_Ctrl'.format(side)
+            smart_grp = '{}_Hand_Middle_03_Smart_Ctrl_Root_Grp'.format(side)
+            if cmds.objExists(wrist_ctrl) and cmds.objExists(smart_grp):
+                cmds.parentConstraint(wrist_ctrl, smart_grp, mo=True)
+
     if fix_arms or fix_clavicles:
 
         # Clean old constraints
-        for c in [
-            'L_Hand_Middle_03_Smart_Ctrl_Root_Grp_parentConstraint1',
-            'R_Hand_Middle_03_Smart_Ctrl_Root_Grp_parentConstraint1'
-        ]:
-            if cmds.objExists(c):
-                try:
-                    cmds.delete(c)
-                except Exception as exc:
-                    print(exc)
+        _free_smart_hands()
 
         # Rotations
         arm_rotate = [-90, -90, 0]
@@ -297,19 +304,7 @@ def build_custom_biped_orients_block():
         )
 
         # Recreate constraints
-        try:
-            cmds.parentConstraint(
-                "R_Hand_Wrist_Ctrl",
-                "R_Hand_Middle_03_Smart_Ctrl_Root_Grp",
-                mo=True
-            )
-            cmds.parentConstraint(
-                "L_Hand_Wrist_Ctrl",
-                "L_Hand_Middle_03_Smart_Ctrl_Root_Grp",
-                mo=True
-            )
-        except Exception as exc:
-            print(exc)
+        _constrain_smart_hands()
         
     if fix_legs:
         leg_rotate = [-90, -90, 0]
@@ -359,11 +354,7 @@ def build_custom_biped_orients_block():
         cmds.parentConstraint("R_Foot_Toes_Ctrl", "R_Foot_BallToes_Jnt")
 
     if fix_fingers:
-        try:
-            cmds.delete('L_Hand_Middle_03_Smart_Ctrl_Root_Grp_parentConstraint1')
-            cmds.delete('R_Hand_Middle_03_Smart_Ctrl_Root_Grp_parentConstraint1')
-        except Exception as exc:
-            print(exc)
+        _free_smart_hands()
 
         four_fingers_rotate = [-90, 90, 0]
         thumb_rotate = [-90, 90, 0]
@@ -416,14 +407,11 @@ def build_custom_biped_orients_block():
                 custom_rotate_by_ctrl=ctrl_rotates
             )
 
-        try:
-            cmds.parentConstraint("R_Hand_Wrist_Ctrl","R_Hand_Middle_03_Smart_Ctrl_Root_Grp", mo=True)
-            cmds.parentConstraint("L_Hand_Wrist_Ctrl","L_Hand_Middle_03_Smart_Ctrl_Root_Grp", mo=True)
-        except Exception as exc:
-            print(exc)
-
         else:
             cmds.warning('Custom Biped Orients: no hand ctrls found for fingers section.')
+
+        _constrain_smart_hands()
+
     if fix_misc:
         cmds.warning('Custom Biped Orients: misc changes not defined yet.')
     if not (fix_arms or fix_clavicles or fix_pelvis or fix_legs or fix_toes or fix_fingers or fix_misc):
