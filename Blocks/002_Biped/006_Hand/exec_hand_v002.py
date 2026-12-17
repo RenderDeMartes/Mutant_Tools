@@ -429,8 +429,22 @@ def _close_sign(jnt, palm):
     if normal is None or not child:
         return -1  # default guides: +Z opens the hand
     matrix = _world(jnt)
-    z_axis = om.MVector(matrix[8], matrix[9], matrix[10])
-    return 1 if (z_axis ^ (_position(child) - _position(jnt))) * normal > 0 else -1
+    z_axis = om.MVector(matrix[8], matrix[9], matrix[10]).normal()
+    motion = z_axis ^ (_position(child) - _position(jnt)).normal()
+    score = motion * normal
+
+    # a rolled thumb swings mostly across the palm, the palm side alone picks the wrong way there,
+    # it also has to go towards the knuckles
+    if jnt.startswith(palm.split('Palm')[0] + 'Thumb_'):
+        knuckles = [palm.replace('Palm', finger + '_01') for finger in ['Middle', 'Index', 'Ring', 'Pinky']]
+        knuckle = next((node for node in knuckles if cmds.objExists(node)), None)
+        if knuckle:
+            # on mirrored joints (negative scale) the real motion is the opposite of the cross product,
+            # the palm test does not care because the palm normal flips with it
+            handedness = 1 if matrix.det3x3() > 0 else -1
+            score += handedness * (motion * (_position(knuckle) - _position(jnt)).normal())
+
+    return 1 if score > 0 else -1
 
 
 # degrees per attr unit (100 = full pose) for the curl of each segment, positive closes the hand
