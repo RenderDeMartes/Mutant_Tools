@@ -334,6 +334,90 @@ def curve_point(points, knots, degree, u):
     return tuple(p), tuple(t)
 
 
+def surface_point(points, degree, knots, shape, u, v):
+    """(point, tangent along U, tangent along V) at (u, v)."""
+    nv = shape[1]
+    fu, bu, du = basis(knots[0], degree[0], shape[0], u)
+    fv, bv, dv = basis(knots[1], degree[1], nv, v)
+    p, tu, tv = [0.0] * 3, [0.0] * 3, [0.0] * 3
+    for i in range(degree[0] + 1):
+        for j in range(degree[1] + 1):
+            cv = points[(fu + i) * nv + fv + j]
+            for a in range(3):
+                p[a] += cv[a] * (bu[i] * bv[j])
+                tu[a] += cv[a] * (du[i] * bv[j])
+                tv[a] += cv[a] * (bu[i] * dv[j])
+    return tuple(p), tuple(tu), tuple(tv)
+
+
+def closest_on_surface(points, degree, knots, shape, closed, goal, cuts=6):
+    """(u, v) of the closest point to goal: the best of a grid, then Newton, then smaller and smaller steps.
+
+    Newton is enough on a smooth surface; the steps are for the edges of a faceted one. closed: the directions in which
+    it ends where it starts, so the search goes on from there."""
+    tries = []
+    for n in (0, 1):
+        spans = sorted(set(knots[n][degree[n]:shape[n] + 1]))
+        tries.append([a + (b - a) * i / cuts for a, b in zip(spans, spans[1:]) for i in range(cuts)] + [spans[-1]])
+
+    def look(at):
+        """Half the square of the distance, and how it changes along u and v"""
+        p, tu, tv = surface_point(points, degree, knots, shape, at[0], at[1])
+        away = sub(p, goal)
+        return 0.5 * dot(away, away), dot(away, tu), dot(away, tv)
+    low, high = [t[0] for t in tries], [t[-1] for t in tries]
+    cell = [(high[n] - low[n]) / (len(tries[n]) - 1) for n in (0, 1)]
+
+    def inside(value, n):
+        if closed[n]:
+            return low[n] + (value - low[n]) % (high[n] - low[n])
+        return min(max(value, low[n]), high[n])
+    best, at = None, None
+    for u in tries[0]:
+        for v in tries[1]:
+            found = look((u, v))
+            if best is None or found[0] < best[0]:
+                best, at = found, (u, v)
+    for _ in range(20):
+        # at a border, only what goes back inside counts
+        free = [closed[n] or not (at[n] <= low[n] and best[n + 1] > 0.0 or at[n] >= high[n] and best[n + 1] < 0.0) for n in (0, 1)]
+        bend = [[0.0, 0.0], [0.0, 0.0]]
+        for n in (0, 1):
+            step = cell[n] * 1e-4 * (-1.0 if at[n] + cell[n] * 1e-4 > high[n] else 1.0)
+            near = look((at[0] + step, at[1]) if n == 0 else (at[0], at[1] + step))
+            bend[n] = [(near[1] - best[1]) / step, (near[2] - best[2]) / step]
+        a, b, c = bend[0][0], 0.5 * (bend[0][1] + bend[1][0]), bend[1][1]
+        size = a * c - b * b
+        if free[0] and free[1] and a > 0.0 and size > 1e-12 * a * abs(c):
+            move = ((b * best[2] - c * best[1]) / size, (b * best[1] - a * best[2]) / size)
+        else:
+            move = (-best[1] / a if free[0] and a > 0.0 else 0.0, -best[2] / c if free[1] and c > 0.0 else 0.0)
+        part, better = 1.0, False
+        for _ in range(8):
+            new = tuple(inside(at[n] + move[n] * part, n) for n in (0, 1))
+            found = look(new)
+            if found[0] < best[0]:
+                better = True
+                break
+            part *= 0.5
+        if not better:
+            break
+        best, at = found, new
+        if max(abs(move[n]) / cell[n] for n in (0, 1)) * part < 1e-9:
+            break
+    step = 0.25
+    while step > 1e-9:
+        better = False
+        for du, dv in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+            new = inside(at[0] + du * step * cell[0], 0), inside(at[1] + dv * step * cell[1], 1)
+            found = look(new)
+            if found[0] < best[0] * (1.0 - 1e-15):
+                best, at, better = found, new, True
+        if not better:
+            step *= 0.25
+    return at
+
+
 _GAUSS = ((-0.9061798459386640, 0.2369268850561891), (-0.5384693101056831, 0.4786286704993665),
           (0.0, 0.5688888888888889), (0.5384693101056831, 0.4786286704993665),
           (0.9061798459386640, 0.2369268850561891))

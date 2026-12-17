@@ -9,7 +9,7 @@ or from a terminal, for a scene that holds a rig:
 
     mayapy -m Mutant_Tools.USD.exporter.export_usd <rig.ma> <out.usd> [--name Hero]     (in the scripts folder)
 
-Meshes skinned to the rig go in the same file. A rig that does not move like in Maya is not written: see check.py.
+Meshes that move with the rig go in the same file. A rig that does not move like in Maya is not written: see check.py.
 """
 import os
 import re
@@ -37,7 +37,7 @@ def load_pxr():
 def export(path, name='Biped', joints=None, controls=None, meshes=None, checked=True, progress=None):
     """Write the rig and the character, after checking that it moves like in Maya. Without a path it only checks.
 
-    meshes: names, [] for none; by default every visible mesh skinned to the joints. progress(part done, what) is
+    meshes: names, [] for none; by default every visible mesh that moves with the rig. progress(part done, what) is
     called along the way. Returns the rig, with what there is to say about it in rig['report']."""
     say = progress or (lambda part, what: None)
     built = blocks.in_scene()
@@ -70,10 +70,8 @@ def read(name='Biped', joints=None, controls=None, meshes=None):
     joints = [export_graph.short(j) for j in joints or export_graph.bind_joints()]
     character = export_mesh.read(joints, meshes)
     for mesh in character:                      # it may also follow joints with other names
-        joints += [j for j in mesh['joints'] if j not in joints]
-    rig = export_graph.read_rig(name, joints, controls)
-    rig['meshes'] = character
-    return rig
+        joints += [j for j in mesh['joints'] if j not in joints and 'carrier' not in mesh]
+    return export_graph.read_rig(name, joints, controls, character)
 
 
 def compare(path, progress=None):

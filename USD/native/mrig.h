@@ -398,16 +398,9 @@ struct Surface {
     const double *ku, *kv;
     // Matrix at (u, v), both from 0 to 1 if unit: the normal and the U tangent on the chosen axes. world moves the points.
     M4 frame(double u, double v, bool unit, int normal_axis, int tangent_axis, const M4* world = nullptr) const {
-        if (unit) u = ku[du] + u * (ku[nu] - ku[du]), v = kv[dv] + v * (kv[nv] - kv[dv]);
-        const Basis bu = basis(ku, du, nu, u), bv = basis(kv, dv, nv, v);
         V3 at, tu, tv;
-        for (int i = 0; i <= du; ++i) {
-            for (int j = 0; j <= dv; ++j) {
-                V3 cv = v3(points + ((bu.first + i) * nv + bv.first + j) * 3);
-                if (world) cv = point(cv, *world);
-                at = at + cv * (bu.n[i] * bv.n[j]), tu = tu + cv * (bu.d[i] * bv.n[j]), tv = tv + cv * (bu.n[i] * bv.d[j]);
-            }
-        }
+        if (unit) scale(u, v);
+        look(u, v, at, tu, tv, world);
         V3 axes[3];
         const int a = normal_axis % 3, b = tangent_axis % 3, last = 3 - a - b;
         axes[a] = norm(cross(tu, tv)) * (normal_axis < 3 ? 1.0 : -1.0);
@@ -415,7 +408,103 @@ struct Surface {
         axes[last] = cross(axes[(last + 1) % 3], axes[(last + 2) % 3]);
         return rows(axes[0], axes[1], axes[2], at);
     }
+    void scale(double& u, double& v) const { u = ku[du] + u * (ku[nu] - ku[du]), v = kv[dv] + v * (kv[nv] - kv[dv]); }
+    // The point at (u, v) and the tangents along both.
+    void look(double u, double v, V3& at, V3& tu, V3& tv, const M4* world = nullptr) const {
+        const Basis bu = basis(ku, du, nu, u), bv = basis(kv, dv, nv, v);
+        at = tu = tv = {};
+        for (int i = 0; i <= du; ++i) {
+            for (int j = 0; j <= dv; ++j) {
+                V3 cv = v3(points + ((bu.first + i) * nv + bv.first + j) * 3);
+                if (world) cv = point(cv, *world);
+                at = at + cv * (bu.n[i] * bv.n[j]), tu = tu + cv * (bu.d[i] * bv.n[j]), tv = tv + cv * (bu.n[i] * bv.d[j]);
+            }
+        }
+    }
 };
+
+struct Closest {                        // half the square of the distance, and how it changes along u and v
+    double far = 0.0, change[2] = {0.0, 0.0};
+};
+
+// The same steps as closest_on_surface() in xmath.py, which says why.
+inline void closest_on_surface(const Surface& surface, const bool (&closed)[2], V3 goal, double (&at)[2]) {
+    constexpr int kCuts = 6;
+    const auto look = [&](double u, double v) {
+        V3 p, tu, tv;
+        surface.look(u, v, p, tu, tv);
+        const V3 away = p - goal;
+        return Closest{0.5 * dot(away, away), {dot(away, tu), dot(away, tv)}};
+    };
+    const auto cuts_of = [&](const double* knots, int degree, int count) {
+        std::vector<double> tries;
+        for (int k = degree; k < count; ++k)
+            if (knots[k + 1] > knots[k])
+                for (int i = 0; i < kCuts; ++i) tries.push_back(knots[k] + (knots[k + 1] - knots[k]) * i / kCuts);
+        tries.push_back(knots[count]);
+        return tries;
+    };
+    const std::vector<double> tries[2] = {cuts_of(surface.ku, surface.du, surface.nu), cuts_of(surface.kv, surface.dv, surface.nv)};
+    double low[2], high[2], cell[2];
+    for (int n = 0; n < 2; ++n) {
+        low[n] = tries[n].front(), high[n] = tries[n].back();
+        cell[n] = (high[n] - low[n]) / double(std::max<size_t>(tries[n].size() - 1, 1));
+    }
+    const auto inside = [&](double value, int n) {
+        if (!closed[n]) return std::min(std::max(value, low[n]), high[n]);
+        const double width = high[n] - low[n], rest = std::fmod(value - low[n], width);
+        return low[n] + (rest < 0.0 ? rest + width : rest);
+    };
+    Closest best;
+    bool first = true;
+    for (const double u : tries[0]) {
+        for (const double v : tries[1]) {
+            const Closest found = look(u, v);
+            if (first || found.far < best.far) best = found, at[0] = u, at[1] = v, first = false;
+        }
+    }
+    for (int turn = 0; turn < 20; ++turn) {
+        bool free[2];
+        double bend[2][2];
+        for (int n = 0; n < 2; ++n) {
+            free[n] = closed[n] || !((at[n] <= low[n] && best.change[n] > 0.0) || (at[n] >= high[n] && best.change[n] < 0.0));
+            const double step = cell[n] * 1e-4 * (at[n] + cell[n] * 1e-4 > high[n] ? -1.0 : 1.0);
+            const Closest near_by = n == 0 ? look(at[0] + step, at[1]) : look(at[0], at[1] + step);
+            for (int k = 0; k < 2; ++k) bend[n][k] = (near_by.change[k] - best.change[k]) / step;
+        }
+        const double a = bend[0][0], b = 0.5 * (bend[0][1] + bend[1][0]), c = bend[1][1], size = a * c - b * b;
+        double move[2];
+        if (free[0] && free[1] && a > 0.0 && size > 1e-12 * a * std::abs(c)) {
+            move[0] = (b * best.change[1] - c * best.change[0]) / size;
+            move[1] = (b * best.change[0] - a * best.change[1]) / size;
+        } else {
+            move[0] = free[0] && a > 0.0 ? -best.change[0] / a : 0.0;
+            move[1] = free[1] && c > 0.0 ? -best.change[1] / c : 0.0;
+        }
+        double part = 1.0, to[2] = {at[0], at[1]};
+        Closest found;
+        bool better = false;
+        for (int half = 0; half < 8 && !better; ++half) {
+            if (half) part *= 0.5;
+            for (int n = 0; n < 2; ++n) to[n] = inside(at[n] + move[n] * part, n);
+            found = look(to[0], to[1]);
+            better = found.far < best.far;
+        }
+        if (!better) break;
+        best = found, at[0] = to[0], at[1] = to[1];
+        if (std::max(std::abs(move[0]) / cell[0], std::abs(move[1]) / cell[1]) * part < 1e-9) break;
+    }
+    static const int kWays[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1}};
+    for (double step = 0.25; step > 1e-9;) {
+        bool better = false;
+        for (const auto& way : kWays) {
+            const double to[2] = {inside(at[0] + way[0] * step * cell[0], 0), inside(at[1] + way[1] * step * cell[1], 1)};
+            const Closest found = look(to[0], to[1]);
+            if (found.far < best.far * (1.0 - 1e-15)) best = found, at[0] = to[0], at[1] = to[1], better = true;
+        }
+        if (!better) step *= 0.25;
+    }
+}
 
 // inverse kinematics ----------------------------------------------------------------
 struct Joint {                          // the 18 inputs listed in ik._JOINT
@@ -724,7 +813,8 @@ inline M4 joint_matrix(V3 t, V3 r, V3 s, int order, V3 orient, bool compensate, 
     X(orient_constraint) X(point_constraint) X(pole_vector) X(scale_constraint) X(drive_points) X(world_points)      \
     X(skin) X(blend_shape) X(surface_frame) X(arc_table) X(arc_length) X(motion_path) X(root_on_curve) X(ik_rp)      \
     X(ik_sc) X(ik_spline) X(remap) X(pair_blend) X(aim_constraint) X(wire_places) X(wire) X(follicle) X(curve_at)     \
-    X(curve_cv) X(axis_angle_euler) X(set_range) X(sine) X(driven_key) X(matrix_of) X(or_rest) X(limited)
+    X(curve_cv) X(axis_angle_euler) X(set_range) X(sine) X(driven_key) X(matrix_of) X(or_rest) X(limited)          \
+    X(surface_point) X(closest_on_surface) X(combine)
 
 enum class Code : int32_t {
 #define X(name) name,
@@ -1172,6 +1262,35 @@ private:
             const int du = int(p[0]), dv = int(p[1]), nu = int(p[2]), nv = int(p[3]);
             const Surface surface = {in[0], du, dv, nu, nv, p + 7, p + 7 + nu + du + 1};
             put(out, surface.frame(s(1), s(2), p[6] != 0.0, int(p[4]), int(p[5])));
+            break;
+        }
+        case Code::combine: {           // params: multiplied, the lowest, or their harmonic mean
+            double lowest = s(0), product = 1.0, parts = 0.0;
+            for (int i = 0; i < n; ++i) lowest = std::min(lowest, s(i)), product *= s(i), parts += 1.0 / s(i);
+            *out = p[0] == 1.0 ? lowest : p[0] != 2.0 ? product : lowest > 0.0 ? n / parts : 0.0;
+            break;
+        }
+        case Code::surface_point: {     // params: degree u v, cvs u v, fraction, knots u, knots v
+            const int du = int(p[0]), dv = int(p[1]), nu = int(p[2]), nv = int(p[3]);
+            const Surface surface = {in[0], du, dv, nu, nv, p + 5, p + 5 + nu + du + 1};
+            double u = s(1), w = s(2);
+            if (p[4]) surface.scale(u, w);
+            V3 at, tu, tv;
+            surface.look(u, w, at, tu, tv);
+            const V3 normal = norm(cross(tu, tv));
+            put(out, at), put(out + 3, normal), put(out + 6, normal), put(out + 9, norm(tu)), put(out + 12, norm(tv));
+            put(out + 15, tu), put(out + 18, tv);
+            break;
+        }
+        case Code::closest_on_surface: {        // params: degree u v, cvs u v, closed u v, knots u, knots v
+            const int du = int(p[0]), dv = int(p[1]), nu = int(p[2]), nv = int(p[3]);
+            const Surface surface = {in[0], du, dv, nu, nv, p + 6, p + 6 + nu + du + 1};
+            const bool closed[2] = {p[4] != 0.0, p[5] != 0.0};
+            double at[2];
+            closest_on_surface(surface, closed, v(1), at);
+            V3 place, tu, tv;
+            surface.look(at[0], at[1], place, tu, tv);
+            put(out, place), out[3] = at[0], out[4] = at[1];
             break;
         }
         case Code::follicle: {          // params: degree u v, cvs u v, knots u, knots v. A mirrored surface keeps its normal

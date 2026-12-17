@@ -7,12 +7,12 @@ by an ikHandle (Maya has no wire for those) and shapes fed by deformers.
 """
 import re
 
-from maya import cmds
+from maya import cmds, mel
 import maya.api.OpenMaya as om
 import maya.api.OpenMayaAnim as oma
 
 from . import blocks
-from ..mutant_usd import spec
+from ..mutant_usd import solver, spec
 
 ANGLES = {'doubleAngle'}
 NUMERIC = {'double', 'float', 'long', 'short', 'byte', 'bool', 'enum', 'doubleLinear', 'doubleAngle', 'time'}
@@ -22,6 +22,8 @@ IGNORED_SOURCES = {'controller', 'dagPose', 'displayLayer', 'objectSet', 'shadin
 # inputs read in another way (geometry, weights, chains) or that change nothing
 KNOWN_INPUTS = re.compile(r'(inputGeometry|inputGeomTarget|originalGeometry\[\]|endEffector|startJoint|'
                           r'influenceColor\w|lockWeights\[\]|directoryParentVisibility|i_am_\w+|groupId|objectGroupId)$')
+TICKS = 6000.0                  # in a second: what Maya counts time in
+COMMON = {'time1'}              # what things that have nothing to do with each other share
 IDENTITY = [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0]
 
 
@@ -35,6 +37,18 @@ def short(node):
         if len(uuid) == 1:          # one node, instanced under several controls
             return cmds.ls(leaf, ap=True)[0]
     return name
+
+
+def driver_of(plug):
+    """(node, attribute) that drives a plug, or None. The weight of a blendShape is only a stop on the way."""
+    while True:
+        source = cmds.listConnections(plug, s=True, d=False, p=True, scn=False)
+        if not source:
+            return None
+        node, attr = source[0].split('.', 1)
+        if cmds.nodeType(node) != 'blendShape':
+            return short(node), attr
+        plug = source[0]
 
 
 class GraphReader(object):
@@ -90,6 +104,11 @@ class GraphReader(object):
                 continue
             dst_attr = dst.split('.', 1)[1]
             dst_attr = alias.get(dst_attr, dst_attr)
+            if src_kind == 'blendShape' and not src_attr.startswith('outputGeometry'):
+                driver = driver_of(src)
+                if driver:                              # if not, nothing moves it: the value there is now stays
+                    found[dst_attr] = driver
+                continue
             source = short(src_node)
             # an integer path through unitConversion etc. is already explicit: keep it
             dst_kids = self.children(node, dst_attr)
@@ -120,16 +139,55 @@ class GraphReader(object):
         return [prefix + k for k in kids]
 
     # nodes -------------------------------------------------------------------
-    def read(self, joints, controls, others=()):
-        """Graph behind these joints, controls and other nodes: {node: {type, values, wires, parent, ...}}."""
+    def read(self, joints, controls, others=(), extras=()):
+        """Graph behind these joints, controls and other nodes: {node: {type, values, wires, parent, ...}}.
+
+        extras: (node, attribute) the rig can do without. The ones it cannot have go in `refused`, with the reason."""
         self.controls = {short(c) for c in controls}
-        stack = [short(o) for o in joints] + sorted(self.controls) + list(others)
+        self.walk([short(o) for o in joints] + sorted(self.controls) + list(others))
+        self.refused, own = {}, set(self.nodes)
+        for extra in dict.fromkeys(extras) if not self.missing else ():
+            before, dropped = set(self.nodes), set(self.dropped)
+            try:
+                self.walk([extra[0]])
+                if self.missing:
+                    why = 'only Maya knows ' + ', '.join(sorted(self.missing))
+                elif not self.reaches(extra[0], own):
+                    why = 'nothing of this rig moves it'
+                else:
+                    solver.Rig(self.nodes, [extra], [])
+                    continue
+            except (RuntimeError, NotImplementedError, solver.RigError) as error:
+                why = str(error)
+            self.refused[extra] = why
+            self.missing, self.dropped = {}, dropped
+            for node in set(self.nodes) - before:
+                del self.nodes[node]
+        for joint in self.spline_roots.intersection(self.nodes):
+            self.nodes[joint]['splineRoot'] = True
+        self.prune()
+        return self.nodes
+
+    def reaches(self, node, goal):
+        """Does anything behind a node belong to these ones"""
+        stack, seen = [node], set()
+        while stack:
+            node = stack.pop()
+            if node in goal and node not in COMMON:
+                return True
+            if node not in seen and node in self.nodes:
+                seen.add(node)
+                data = self.nodes[node]
+                stack += [src for src, _ in data['wires'].values()] + [n for n in (data['parent'], data.get('ikHandle')) if n]
+        return False
+
+    def walk(self, stack):
         while stack:
             node = stack.pop()
             if node in self.nodes:
                 continue
-            kind = cmds.nodeType(node)
-            kind = spec.RENAMED.get(kind, kind)
+            own_kind = cmds.nodeType(node)
+            kind = spec.RENAMED.get(own_kind, own_kind)
             if kind not in spec.INPUTS:
                 self.missing.setdefault(kind, []).append(node)
                 continue
@@ -159,6 +217,10 @@ class GraphReader(object):
                 self.shape_visibility(node, data, wires)
             if kind in ('nurbsSurface', 'nurbsCurve', 'bezierCurve'):
                 data['geo'] = self.geometry(node, kind)
+            if kind == 'time':
+                data['values']['framesPerSecond'] = frames_per_second()
+            if own_kind == 'timeToUnitConversion':
+                data['values']['conversionFactor'] *= TICKS / frames_per_second()
             if kind.startswith('animCurveU'):
                 data['values'].update(self.driven_key(node))
             if kind == 'skinCluster':
@@ -200,10 +262,6 @@ class GraphReader(object):
                     stack.append(src)
                 else:
                     self.dropped.add(kind + '.' + re.sub(r'\[\d+\]', '[]', dst))
-        for joint in self.spline_roots:
-            self.nodes[joint]['splineRoot'] = True
-        self.prune()
-        return self.nodes
 
     def transform_limits(self, node, wires):
         """Only the ones that are on, or that something can turn on"""
@@ -391,6 +449,10 @@ class GraphReader(object):
         return {'influences': influences, 'rows': rows}
 
 
+def frames_per_second():
+    return float(mel.eval('currentTimeUnitToFPS()'))
+
+
 # what a host draws and deforms ------------------------------------------------------
 # Maya's override palette: cmds.colorIndex only answers with the UI running
 PALETTE = ((0.47, 0.47, 0.47), (0, 0, 0), (0.25, 0.25, 0.25), (0.6, 0.6, 0.6), (0.61, 0, 0.16), (0, 0.02, 0.38),
@@ -471,12 +533,17 @@ def guides():
     return result
 
 
+def add_node(graph, name, kind, wires, custom=(), parent=None, **values):
+    """A node that is not in Maya. Returns its name"""
+    rest = {attr: list(IDENTITY) if attr in spec.MATRIX_ATTRS else 0.0 for attr in spec.INPUTS[kind]}
+    graph[name] = {'type': kind, 'values': dict(rest, **values), 'wires': wires, 'custom': list(custom), 'parent': parent}
+    return name
+
+
 def stretch_between(graph, line, start, end):
     """Nodes that lay the X axis of a transform from one node to another. Maya deforms the curve, hosts move a shape."""
     def node(suffix, kind, wires, **values):
-        rest = {attr: list(IDENTITY) if attr in spec.MATRIX_ATTRS else 0.0 for attr in spec.INPUTS[kind]}
-        graph[line + suffix] = {'type': kind, 'values': dict(rest, **values), 'wires': wires, 'custom': [], 'parent': None}
-        return line + suffix
+        return add_node(graph, line + suffix, kind, wires, **values)
     place = node('_Start', 'pickMatrix', {'inputMatrix': [start, 'worldMatrix']}, useTranslate=1.0)
     aim = node('_Aim', 'aimMatrix', {'inputMatrix': [place, 'outputMatrix'], 'primaryTargetMatrix': [end, 'worldMatrix']},
                primaryInputAxisX=1.0, primaryMode=1.0, envelope=1.0)
@@ -487,13 +554,74 @@ def stretch_between(graph, line, start, end):
     graph[line]['wires']['offsetParentMatrix'] = [both, 'matrixSum']
 
 
+def add_carriers(graph, joints, meshes):
+    """Joints for the meshes without a skin: [(name, Maya node)].
+
+    What hangs from a joint of the skeleton goes with it. For the rest, it is a new node under the one it hangs from,
+    that rests straight: no host can draw a bone with the scale or the mirroring that a group or a control may have."""
+    found = {}
+    for mesh in meshes:
+        if 'carrier' not in mesh:
+            continue
+        node = mesh['carrier']
+        if node not in joints and node not in found:
+            there = om.MSelectionList().add(node).getDagPath(0).inclusiveMatrix()
+            place = om.MMatrix()
+            for axis in range(3):
+                place.setElement(3, axis, there.getElement(3, axis))
+            found[node] = add_node(graph, free_name(graph, node + '_Rigid'), 'transform', {}, parent=node,
+                                   inheritsTransform=1.0, visibility=1.0, scaleX=1.0, scaleY=1.0, scaleZ=1.0,
+                                   offsetParentMatrix=list(place * there.inverse()))
+        mesh['joints'] = [found.get(node, node)]
+    return [(name, node) for node, name in found.items()]
+
+
+def add_shapes(graph, meshes):
+    """A node with the weight of every blend shape, for the hosts: [name]. Two meshes that share a target share it."""
+    found = {}
+    for mesh in meshes:
+        own = set()
+        for target in mesh['shapes']:
+            key = target['name'], target['source'], str(target['keys'])
+            if key not in found or found[key] in own:
+                name = target['name'] if target['name'] not in graph else free_name(
+                    graph, '{}_{}'.format(mesh['name'], target['name']))
+                wire = list(target['source'])
+                if target['keys']:
+                    wire = [add_node(graph, free_name(graph, name + '_Between'), 'animCurveUU', {'input': wire},
+                                     **straight(target['keys'])), 'output']
+                found[key] = add_node(graph, name, 'network', {'weight': wire}, ['weight'], weight=target['now'])
+            target['node'] = found[key]
+            own.add(found[key])
+    return sorted({target['node'] for mesh in meshes for target in mesh['shapes']})
+
+
+def free_name(graph, name):
+    number = 1
+    while name in graph or cmds.objExists(name):
+        number += 1
+        name = '{}_{}'.format(name if number == 2 else name.rpartition('_')[0], number)
+    return name
+
+
+def straight(keys):
+    """The values of a driven key that goes straight from key to key and on."""
+    values, slopes = {}, []
+    for i, ((a, low), (b, high)) in enumerate(zip(keys, keys[1:])):
+        slopes.append((high - low) / (b - a))
+        for n in range(4):
+            values['span[{}].x{}'.format(i, n)] = a + (b - a) * n / 3.0
+            values['span[{}].y{}'.format(i, n)] = low + (high - low) * n / 3.0
+    return dict(values, slopeBefore=slopes[0], slopeAfter=slopes[-1])
+
+
 def controls_of(controls):
     return {short(c): {'curves': control_curves(c), 'color': color_of(c),
                        'rest': cmds.xform(c, q=True, ws=True, m=True)} for c in controls}
 
 
-def skeleton_of(joints):
-    """Bind joints, parents first, with the world matrix they have now."""
+def skeleton_of(joints, carriers=()):
+    """Bind joints, parents first, with the world matrix they have now. carriers: see add_carriers()"""
     paths = sorted(cmds.ls(joints, l=True), key=lambda p: p.count('|'))
     names = [short(p) for p in paths]
     result = []
@@ -502,6 +630,12 @@ def skeleton_of(joints):
         parent = short(parent[0]) if parent else None
         result.append({'name': name, 'parent': parent if parent in names else None,
                        'bind': cmds.xform(path, q=True, ws=True, m=True)})
+    for name, node in carriers:
+        above = cmds.ls(node, l=True)[0].rpartition('|')[0]
+        while above and short(above) not in names:
+            above = above.rpartition('|')[0]
+        result.append({'name': name, 'parent': short(above) if above else None,
+                       'bind': IDENTITY[:12] + cmds.xform(node, q=True, ws=True, m=True)[12:]})
     return result
 
 
@@ -518,12 +652,12 @@ def all_controls():
     return [c for c in dict.fromkeys(found) if cmds.listRelatives(c, s=True, type='nurbsCurve')]
 
 
-def read_rig(name, joints=None, controls=None):
-    """Everything a host needs, as plain data. The rig must be in its bind pose."""
+def read_rig(name, joints=None, controls=None, meshes=()):
+    """Everything a host needs, as plain data. The rig must be in its bind pose. meshes: from export_mesh.read()"""
     unit = cmds.currentUnit(q=True, linear=True)
     cmds.currentUnit(linear='cm')               # what getAttr and xform answer in
     try:
-        return _read_rig(name, joints, controls)
+        return _read_rig(name, joints, controls, list(meshes))
     finally:
         cmds.currentUnit(linear=unit)
 
@@ -579,27 +713,56 @@ def follows(path, graph):
     return bool(parent) and follows(parent, graph)
 
 
-MOVES_ALONE = 'Moves with the time of the scene, without keys, like the Breath setting of a spine'
+def carried_by(mesh):
+    return mesh['carrier'], 'worldMatrix'
 
 
-def _read_rig(name, joints, controls):
+def push(points, target, weight):
+    """Add a blend shape to the points of its mesh."""
+    for i, offset in zip(target['points'], target['offsets']):
+        points[i] = tuple(p + d * weight for p, d in zip(points[i], offset))
+
+
+def without(meshes, refused):
+    """Leave out the meshes and the shapes that hang from what is not of the rig, and say so."""
+    kept = []
+    for mesh in meshes:
+        why = refused.get(carried_by(mesh)) if 'carrier' in mesh else None
+        if why:
+            cmds.warning('{} is not exported, it moves with {}: {}'.format(mesh['name'], mesh['carrier'], why))
+            continue
+        for target in list(mesh['shapes']):
+            why = refused.get(target['source'])
+            if why:
+                cmds.warning('{}: the shape {} is not exported, it is driven by {}: {}'.format(
+                    mesh['name'], target['name'], '.'.join(target['source']), why))
+                mesh['shapes'].remove(target)
+                push(mesh['points'], target, target['now'])         # it stays as it is now
+        kept.append(mesh)
+    return kept
+
+
+def _read_rig(name, joints, controls, meshes):
     joints = joints or bind_joints()
     controls = controls or all_controls()
     for found, what in ((joints, 'joints called *_Bnd or *_Skl'), (controls, 'controls of Mutant Tools')):
         if not found:
             raise RuntimeError('no {} in the scene: import a referenced rig, or pass their names'.format(what))
     reader, drawn = GraphReader(), guides()
-    graph = reader.read(joints, controls, [n for name, info in drawn.items() for n in [name] + (info['ends'] or [])])
+    extras = [carried_by(m) for m in meshes if 'carrier' in m] + [s['source'] for m in meshes for s in m['shapes']]
+    graph = reader.read(joints, controls, [n for name, info in drawn.items() for n in [name] + (info['ends'] or [])], extras)
     if reader.missing:
         made = blocks.makers()
         raise RuntimeError('Only Maya knows these nodes, so this rig cannot leave it. ' + '. '.join(
-            '{}: {}'.format(MOVES_ALONE if kind == 'timeToUnitConversion' else kind, blocks.named(nodes, made))
+            '{}: {}'.format(kind, blocks.named(nodes, made))
             for kind, nodes in sorted(reader.missing.items())))
     ignored = sorted(d for d in reader.dropped if not KNOWN_INPUTS.search(d))
     if ignored:
         cmds.warning('these connections have no effect outside Maya: ' + ', '.join(ignored))
-    rig = {'name': name, 'graph': graph, 'channels': reader.channels(controls),
-           'controls': controls_of(controls), 'joints': skeleton_of(joints)}
+    meshes = without(meshes, reader.refused)
+    rig = {'name': name, 'graph': graph, 'channels': reader.channels(controls), 'controls': controls_of(controls),
+           'joints': skeleton_of(joints, add_carriers(graph, joints, meshes)), 'shapes': add_shapes(graph, meshes),
+           'meshes': meshes}
     for guide, info in drawn.items():
         if info['ends']:
             stretch_between(graph, guide, *info['ends'])

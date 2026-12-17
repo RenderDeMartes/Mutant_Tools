@@ -158,7 +158,7 @@ class Biped(Checks, unittest.TestCase):
         from pxr import Usd
         stage = Usd.Stage.Open(recorded.saved('character.usd'))
         meshes = rig_stage.meshes(stage)
-        self.assertEqual([m['name'] for m in meshes], ['Belt', 'Body', 'Hat', 'Sleeve'])
+        self.assertEqual([m['name'] for m in meshes], ['Belt', 'Body', 'Chin', 'Crown', 'Hat', 'Sleeve'])
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, 'again.usd')
             rig_stage.save(dict(rig_stage.load(stage), meshes=meshes), path)

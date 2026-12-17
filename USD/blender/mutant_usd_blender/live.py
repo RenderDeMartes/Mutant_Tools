@@ -18,6 +18,7 @@ from mutant_usd.host import MutantRig
 from .names import ORDERS, SPACE, TRS, TURN
 
 RIGS = {}                       # object session uid -> Link
+SHAPES = 'mutant_shapes'        # property of the object with the weights of the blend shapes, for the drivers of their keys
 HIDDEN = ('rotatePivot', 'scalePivot', 'rotateAxis', 'shear')       # parts of a Maya transform a bone lacks
 _busy = False
 
@@ -112,14 +113,16 @@ class Link(object):
                                  solver.plugs[(control, 'parentMatrix')],
                                  numpy.array(rest.inverted()), numpy.identity(4)))
         self.visible = [(c, solver.plugs[(c, 'shown')]) for c in rig.controls]
+        self.shapes = [solver.plugs[(s, 'weight')] for s in rig.shapes]
         self.sent = {}          # last value written, by slot
         self.turned = set()     # second bones away from their rest
 
-    def read(self, obj):
+    def read(self, obj, scene):
         """Blender -> solver. True when something is waiting to be solved.
 
         obj is the evaluated object when there is one: while rendering, only that one knows the animated values."""
         solver, bones = self.rig.solver, obj.pose.bones
+        self.rig.set_time((scene.frame_current + scene.frame_subframe) * scene.render.fps_base / scene.render.fps)
         for (name, paths), (_, order_slot, order) in zip(self.transforms, self.orders):
             bone = bones[name]
             mode = bone.rotation_mode
@@ -170,6 +173,10 @@ class Link(object):
             hide = not values[slot]
             if sent.get(slot) != hide:
                 sent[slot] = bones[name].hide = hide
+        weights = [values[slot] for slot in self.shapes]
+        if weights and sent.get(SHAPES) != weights:
+            sent[SHAPES] = obj[SHAPES] = weights
+            obj.update_tag()
 
 
 def attach(obj, rig):
@@ -200,7 +207,7 @@ def sync(obj, depsgraph=None, force=False):
     _busy = True
     try:
         link, source = link_of(obj), obj.evaluated_get(depsgraph) if depsgraph else obj
-        if not (link.read(source) or force):
+        if not (link.read(source, depsgraph.scene if depsgraph else bpy.context.scene) or force):
             return False
         link.rig.evaluate()
         link.write(obj, source)

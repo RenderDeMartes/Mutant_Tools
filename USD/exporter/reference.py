@@ -33,6 +33,9 @@ def read(node, attr):
 
 def write(node, attr, value):
     plug = '{}.{}'.format(node, attr)
+    if attr == 'outTime':
+        cmds.currentTime(value)
+        return
     kind = cmds.getAttr(plug, type=True)
     cmds.setAttr(plug, value / ANGLE if kind == 'doubleAngle' else int(round(value)) if kind in (
         'enum', 'long', 'short', 'bool', 'byte') else value)

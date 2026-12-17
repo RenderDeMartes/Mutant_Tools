@@ -20,7 +20,8 @@ CODES = (
     'orient_constraint point_constraint pole_vector scale_constraint drive_points world_points '
     'skin blend_shape surface_frame arc_table arc_length motion_path root_on_curve ik_rp '
     'ik_sc ik_spline remap pair_blend aim_constraint wire_places wire follicle curve_at '
-    'curve_cv axis_angle_euler set_range sine driven_key matrix_of or_rest limited').split()
+    'curve_cv axis_angle_euler set_range sine driven_key matrix_of or_rest limited surface_point '
+    'closest_on_surface combine').split()
 CODE = {name: number for number, name in enumerate(CODES)}
 
 

@@ -19,9 +19,14 @@ class MutantRig(object):
         self.joints = data['joints']            # [{name, parent, bind}]
         self.graph = data['graph']
         live = sorted({tuple(c['plug']) for channels in self.channels.values() for c in channels.values()})
+        # something moves by itself, like a spine that breathes: the node with the time, for set_time()
+        self.clock = next((node for node, data in self.graph.items() if data['type'] == 'time'), None)
+        live += [(self.clock, 'outTime')] if self.clock else []
         plugs = [(j['name'], 'worldMatrix') for j in self.joints]
         for control in self.controls:
             plugs += [(control, 'worldMatrix'), (control, 'parentMatrix'), (control, 'shown')]
+        self.shapes = data.get('shapes') or []  # names of the blend shapes of the character, see shape()
+        plugs += [(shape, 'weight') for shape in self.shapes]
         self.solver = Rig(self.graph, plugs, live)
         self.fast = fast and native.accelerate(self.solver)
 
@@ -32,6 +37,11 @@ class MutantRig(object):
     def set(self, control, attr, value):
         node, plug = self.channels[control][attr]['plug']
         self.solver.set(node, plug, value)
+
+    def set_time(self, seconds):
+        """Does nothing on most rigs, see clock. Maya counts frame 1 as one frame after zero, and so do the others."""
+        if self.clock:
+            self.solver.set(self.clock, 'outTime', seconds * self.graph[self.clock]['values']['framesPerSecond'])
 
     def get(self, control, attr):
         return self.solver.values[self.solver.live[tuple(self.channels[control][attr]['plug'])]]
@@ -51,6 +61,10 @@ class MutantRig(object):
     def space(self, name):
         """World matrix of the space a control's channels live in."""
         return self.solver.get(name, 'parentMatrix')
+
+    def shape(self, name):
+        """Weight of a blend shape"""
+        return self.solver.get(name, 'weight')
 
     def shown(self, name):
         return bool(self.solver.get(name, 'shown'))

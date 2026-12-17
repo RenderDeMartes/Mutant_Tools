@@ -46,7 +46,7 @@ def builder(data, attr):
 
 # settings read once, when the rig compiles: a wire into one of them would do nothing
 MODES = {'operation', 'normalizeOutput', 'useEulerRotation', 'useTranslate', 'useRotate', 'useScale', 'useShear',
-         'useMatrix', 'primaryMode', 'secondaryMode', 'normalAxis', 'tangentAxis', 'normalizedIsoParms',
+         'useMatrix', 'combinationMethod', 'primaryMode', 'secondaryMode', 'normalAxis', 'tangentAxis', 'normalizedIsoParms',
          'fractionMode', 'dTwistControlEnable', 'dWorldUpType', 'dWorldUpAxis', 'inheritsTransform', 'interpType',
          'inputShearX', 'inputShearY', 'inputShearZ', 'rotInterpolation', 'rotateMode', 'translateXMode', 'translateYMode',
          'translateZMode', 'value_Position', 'value_FloatValue', 'value_Interp', 'worldUpType', 'turnOnPercentage',
@@ -405,6 +405,24 @@ def blend_weighted(rig, node, data, attr):
     ins = [rig.input(node, 'input[{}]'.format(i)) for i in ids]
     ins += [rig.input(node, 'weight[{}]'.format(i), 1.0) for i in ids]
     rig.op(lambda *v: sum(v[i] * v[i + count] for i in range(count)), ins, node, ['output'], 'weighted_sum')
+
+
+@outputs('combinationShape', 'outputWeight')
+def combine(rig, node, data, attr):
+    """The weight of a corrective: all of them multiplied, the lowest one, or their harmonic mean"""
+    method = int(data['values']['combinationMethod'])
+
+    def run(*values):
+        if method == 1:
+            return min(values)
+        if method == 2:
+            return len(values) / sum(1.0 / v for v in values) if min(values) > 0.0 else 0.0
+        result = 1.0
+        for v in values:
+            result *= v
+        return result
+    rig.op(run, [rig.input(node, 'inputWeight[{}]'.format(i)) for i in indices(data, 'inputWeight')], node, [attr],
+           'combine', [method])
 
 
 @outputs('animBlendNodeAdditiveDA', 'output')
@@ -967,16 +985,7 @@ def wire(rig, node, data, attr):
 
 def surface_frame(points, degree, knots, shape, u, v, normal_axis, tangent_axis):
     """Matrix at (u, v): the normal and the U tangent on the chosen axes."""
-    nu, nv = shape
-    fu, bu, du = x.basis(knots[0], degree[0], nu, u)
-    fv, bv, dv = x.basis(knots[1], degree[1], nv, v)
-    p = tu = tv = (0.0, 0.0, 0.0)
-    for i in range(degree[0] + 1):
-        for j in range(degree[1] + 1):
-            cv = points[(fu + i) * nv + fv + j]
-            p = x.add(p, x.mul(cv, bu[i] * bv[j]))
-            tu = x.add(tu, x.mul(cv, du[i] * bv[j]))
-            tv = x.add(tv, x.mul(cv, bu[i] * dv[j]))
+    p, tu, tv = x.surface_point(points, degree, knots, shape, u, v)
     axes, n, t = [None] * 3, normal_axis % 3, tangent_axis % 3
     axes[n] = x.mul(x.norm(x.cross(tu, tv)), 1.0 if normal_axis < 3 else -1.0)
     axes[t] = x.mul(x.norm(tu), 1.0 if tangent_axis < 3 else -1.0)
@@ -1015,6 +1024,40 @@ def follicle(rig, node, data, attr):
         return x.translation(m) + x.matrix_euler(m)
     rig.op(run, [rig.slot(source, 'local')] + rig.inputs(node, ['inputWorldMatrix', 'parameterU', 'parameterV']), node,
            xyz('outTranslate', 'outRotate'), 'follicle', list(degree) + list(shape) + knots[0] + knots[1])
+
+
+@outputs('pointOnSurfaceInfo', *(xyz('position', 'normal', 'normalizedNormal', 'normalizedTangentU', 'normalizedTangentV')
+                                 + ['tangent' + side + a for side in 'UV' for a in 'xyz']))
+def point_on_surface(rig, node, data, attr):
+    """What Maya calls normal has a length of one as well"""
+    source, fraction = data['wires']['inputSurface'][0], bool(data['values']['turnOnPercentage'])
+    degree, knots, shape = topology(rig, source)
+    (u0, u1), (v0, v1) = [(knots[n][degree[n]], knots[n][shape[n]]) for n in (0, 1)]
+
+    def run(points, u, v):
+        if fraction:
+            u, v = u0 + u * (u1 - u0), v0 + v * (v1 - v0)
+        p, tu, tv = x.surface_point(points, degree, knots, shape, u, v)
+        normal = x.norm(x.cross(tu, tv))
+        return p + normal + normal + x.norm(tu) + x.norm(tv) + tu + tv
+    rig.op(run, [rig.slot(source, 'worldSpace')] + rig.inputs(node, ['parameterU', 'parameterV']), node,
+           xyz('position', 'normal', 'normalizedNormal', 'normalizedTangentU', 'normalizedTangentV')
+           + ['tangent' + side + a for side in 'UV' for a in 'xyz'],
+           'surface_point', list(degree) + list(shape) + [fraction] + knots[0] + knots[1])
+
+
+@outputs('closestPointOnSurface', *(xyz('position') + ['parameterU', 'parameterV']))
+def closest_on_surface(rig, node, data, attr):
+    source = data['wires']['inputSurface'][0]
+    degree, knots, shape = topology(rig, source)
+    closed = [form > 1 for form in rig.graph[source]['geo']['form']]        # 1 open, 2 closed, 3 periodic
+
+    def run(points, a, b, c):
+        at = x.closest_on_surface(points, degree, knots, shape, closed, (a, b, c))
+        return x.surface_point(points, degree, knots, shape, *at)[0] + at
+    rig.op(run, [rig.slot(source, 'worldSpace')] + rig.inputs(node, xyz('inPosition')), node,
+           xyz('position') + ['parameterU', 'parameterV'], 'closest_on_surface',
+           list(degree) + list(shape) + closed + knots[0] + knots[1])
 
 
 def arc_slot(rig, shape):

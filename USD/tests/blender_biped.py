@@ -186,7 +186,7 @@ def main():
     again(obj, hat.write(work), failed)
     reopen(obj, work, failed)
     shot(failed)
-    character(failed)
+    character(work, failed)
     for title, name in (('built the SN way', 'biped_sn'), ('game template, with a face', 'game')):
         print(title)
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -406,7 +406,7 @@ def shot(failed):
         hero = bpy.data.collections.new('Hero')
         bpy.context.scene.collection.children.link(hero)
         bpy.context.view_layer.active_layer_collection = bpy.context.view_layer.layer_collection.children['Hero']
-        bpy.ops.mutant.import_usd_rig(filepath=recorded.example('biped_body.usd'))
+        bpy.ops.mutant.import_usd_rig(filepath=recorded.saved('character.usd'))
         bpy.ops.object.mode_set(mode='OBJECT')
         bpy.ops.wm.save_as_mainfile(filepath=asset)
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -418,10 +418,14 @@ def shot(failed):
         def rig():
             return next(o for o in scene.objects if o.type == 'ARMATURE')
 
+        faces = []
+
         def reach(x):
             obj = rig()
             obj.pose.bones['L_Wrist_Ik_Ctrl'].location[0] = x
+            obj.pose.bones['Head_Ctrl'].location[0] = x / -5.0
             bpy.context.view_layer.update()
+            faces.append(chin(obj))
             return wrist(obj)
         bpy.context.view_layer.update()
         rig()['L_Shoulder.Switch_IK_FK'] = 0.0
@@ -435,11 +439,56 @@ def shot(failed):
         print('  linked in a shot: the wrist moves {:.1f} cm, after reopening {:.5f} and {:.5f} away'.format(moved, kept, back))
         if moved < 10.0 or kept > 0.001 or back > 0.001:
             failed.append('linked in a shot')
+        near, far, kept, back = faces
+        moved, off = numpy.abs(far - near).max(), max(numpy.abs(far - kept).max(), numpy.abs(near - back).max())
+        print('  and its blend shapes {:.2f} cm, after reopening {:.5f} away'.format(moved, off))
+        if moved < 6.0 or off > 0.001:
+            failed.append('blend shapes in a shot')
         bpy.ops.wm.read_factory_settings(use_empty=True)        # let go of the files
 
 
-def character(failed):
-    """Meshes skinned in Maya and exported with the rig, against the points Maya gives."""
+def chin(obj):
+    """Every point of the Chin of this rig, the mesh with blend shapes"""
+    body = next(o for o in bpy.context.scene.objects if o.parent == obj and o.name.startswith('Chin'))
+    evaluated = body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    flat = numpy.empty(len(evaluated.data.vertices) * 3, dtype=numpy.float32)
+    evaluated.data.vertices.foreach_get('co', flat)
+    return flat
+
+
+def face(obj, work, failed):
+    """Blend shapes in a film and in a second copy of the character, and the materials"""
+    scene, turn, head = bpy.context.scene, obj.pose.bones['COG_Ctrl'], obj.pose.bones['Head_Ctrl']
+    for frame, value in ((1, 0.0), (20, -0.5)):
+        turn.rotation_euler[2] = value
+        turn.keyframe_insert('rotation_euler', index=2, frame=frame)
+    film(obj, work, failed)
+    obj.animation_data_clear()
+    bpy.ops.mutant.reset_pose()
+    bpy.context.view_layer.update()
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for other in scene.objects:
+        other.select_set(other == obj or other.parent == obj)
+    bpy.ops.object.duplicate()
+    copy = next(o for o in scene.objects if o.type == 'ARMATURE' and o != obj)
+    bpy.context.view_layer.update()
+    mine, theirs = chin(obj), chin(copy)
+    copy.pose.bones['Head_Ctrl'].location[0] = 4.0
+    bpy.context.view_layer.update()
+    still, moved = numpy.abs(chin(obj) - mine).max(), numpy.abs(chin(copy) - theirs).max()
+    print('  blend shapes of a copy: {:.2f} cm, of the first one {:.5f}'.format(moved, still))
+    if still > 1e-4 or moved < 5.0:                     # 4 cm of the head and what the shape adds
+        failed.append('blend shapes of a copy')
+    mesh = bpy.data.objects['Chin'].data
+    names = [mesh.materials[p.material_index].name for p in mesh.polygons]
+    color = [round(v, 3) for v in mesh.materials['Skin_Mat'].node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value]
+    print('  materials: {} on {} and {} faces, {}'.format(sorted(set(names)), names.count('Skin_Mat'), names.count('Beard_Mat'), color))
+    if names != ['Skin_Mat'] * 60 + ['Beard_Mat'] * (len(names) - 60) or color != [0.8, 0.5, 0.4, 1.0]:
+        failed.append('materials')
+
+
+def character(work, failed):
+    """Meshes exported with the rig, against the points Maya gives."""
     from pxr import Usd
     path = recorded.saved('character.usd')
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -475,6 +524,7 @@ def character(failed):
             name, worst[name][0], len(theirs['poses']), worst[name][1], turned, ', dual quaternions' if source['dual'] else ''))
         if worst[name][0] > limit or turned > 0.01:
             failed.append('character ' + name)
+    face(obj, work, failed)
 
 
 def reopen(obj, work, failed):

@@ -1,4 +1,4 @@
-"""Skin a character to the biped in Maya, export it, and check the file against what Maya deforms.
+"""Dress the biped in Maya, export it, and check the file against what Maya deforms.
 
     mayapy tests/maya_mesh.py <biped template.ma or built rig.ma> [--keep]
 
@@ -23,6 +23,7 @@ import maya.api.OpenMaya as om                                  # noqa: E402
 import maya.api.OpenMayaAnim as oma                             # noqa: E402
 
 import recorded                                                 # noqa: E402
+import skinned                                                  # noqa: E402
 from Mutant_Tools.USD.exporter import export_mesh, export_usd, reference        # noqa: E402
 from Mutant_Tools.USD.mutant_usd import rig_stage, xmath        # noqa: E402
 from Mutant_Tools.USD.mutant_usd.host import MutantRig          # noqa: E402
@@ -64,7 +65,7 @@ def near(node, joints):
 
 
 def dress():
-    """The mannequin and three shapes, each with something that can go wrong."""
+    """The mannequin and five shapes, each with something that can go wrong."""
     export_usd.load_pxr()
     from pxr import Usd
     source, = rig_stage.meshes(Usd.Stage.Open(recorded.example('biped_body.usd')))
@@ -100,25 +101,37 @@ def dress():
     place(belt, cmds.xform('Spine_Root_Bnd' if cmds.objExists('Spine_Root_Bnd') else waist[0], q=True, ws=True, t=True))
     bind(belt, waist, near(belt, waist))                        # ten joints on every point
 
+    chin = cmds.polySphere(n='Chin', r=5, sx=12, sy=10, ch=False)[0]    # blend shapes, one with an in-between, and two materials
+    place(chin, (0, 170, 14), (10, 0, 20), (1, 0.7, 1.2))
+    made = []
+    for name, way in (('out', (0, 0, 4)), ('wide', (3, 0, 0)), ('drop', (0, -6, 0))):
+        made.append(cmds.duplicate(chin, n=name)[0])
+        for vertex in cmds.ls(name + '.vtx[*]', fl=True)[:60]:
+            cmds.move(*way, vertex, r=True, os=True)
+    shapes = cmds.blendShape(made[0], made[1], chin, n='Chin_BS')[0]
+    cmds.blendShape(shapes, e=True, ib=True, t=(chin, 1, made[2], 0.5))
+    cmds.delete(made)
+    for target, driver, turn in (('out', 'COG_Ctrl.rotateZ', -30), ('wide', 'Head_Ctrl.translateX', 4)):
+        for at in (0, 1):
+            cmds.setDrivenKeyframe('{}.{}'.format(shapes, target), cd=driver, dv=turn * at, v=at)
+    cmds.skinCluster(['Head_Bnd'], chin, tsb=True)
+    for name, color, faces in (('Skin_Mat', (0.8, 0.5, 0.4), '0:59'), ('Beard_Mat', (0.1, 0.05, 0.02), '60:119')):
+        material, group = cmds.shadingNode('lambert', asShader=True, n=name), cmds.sets(r=True, nss=True, em=True)
+        cmds.connectAttr(material + '.outColor', group + '.surfaceShader')
+        cmds.setAttr(material + '.color', *color)
+        cmds.setAttr(material + '.diffuse', 1)
+        cmds.sets('{}.f[{}]'.format(chin, faces), e=True, fe=group)
+
+    crown = cmds.polyCylinder(n='Crown', r=9, h=4, sx=10, ch=False)[0]          # no skin: held by a control
+    place(crown, (0, 190, 0), (0, 0, 10), (1, 1, -1))
+    cmds.parentConstraint('Head_Ctrl', crown, mo=True)
+
     old = cmds.polySphere(n='Old', ch=False)[0]
     cmds.skinCluster(['Head_Bnd'], old, tsb=True)
     cmds.hide(old)
     cmds.select(cl=True)
     cmds.skinCluster([cmds.joint(n='Other_Jnt')], cmds.polySphere(n='Stranger', ch=False)[0], tsb=True)
     cmds.select(cl=True)
-
-
-def skinned(mesh, rig):
-    """Points of a mesh of the file, carried linearly by the joints of the solver."""
-    moves = [xmath.mmul(xmath.minv(mesh['binds'][j]), rig.joint(j)) for j in mesh['joints']]
-    size, result = mesh['size'], []
-    for n, p in enumerate(mesh['points']):
-        at = [0.0, 0.0, 0.0]
-        for j, w in zip(mesh['influences'][n * size:(n + 1) * size], mesh['weights'][n * size:(n + 1) * size]):
-            if w:
-                at = [a + b * w for a, b in zip(at, xmath.point(p, moves[j]))]
-        result.append(at)
-    return result
 
 
 def blown_up(rig):
@@ -144,17 +157,16 @@ def matches_maya(path, failed):
     from pxr import Usd
     stage = Usd.Stage.Open(path)
     meshes, rig = rig_stage.meshes(stage), MutantRig(rig_stage.load(stage))
-    binds = {j['name']: j['bind'] for j in rig.joints}
     names = [m['name'] for m in meshes]
     print('meshes', names)
-    if names != ['Belt', 'Body', 'Hat', 'Sleeve'] or [m['dual'] for m in meshes] != [False, False, False, True]:
+    if names != ['Belt', 'Body', 'Chin', 'Crown', 'Hat', 'Sleeve'] or [m['name'] for m in meshes if m['dual']] != ['Sleeve'] or [
+            len(m['shapes']) for m in meshes] != [0, 0, 3, 0, 0, 0]:
         failed.append('meshes')
     with open(recorded.saved('biped_poses.json')) as handle:
         poses = [[name, pose] for name, pose in json.load(handle)['poses'][:POSES]]
     shapes = [cmds.listRelatives('|' + name, s=True, ni=True, f=True)[0] for name in names]
     _, values = reference.record([{tuple(plug): v for plug, v in pose} for _, pose in poses], [(s, 'worldSpace') for s in shapes])
     for at, mesh in enumerate(meshes):
-        mesh['binds'] = binds
         worst = (0.0, '')
         for (name, pose), row in zip(poses, values):
             rig.reset()
@@ -163,7 +175,7 @@ def matches_maya(path, failed):
             rig.evaluate()
             size, flat = blown_up(rig), row[at]
             worst = max(worst, (max(max(abs(a - b) for a, b in zip(p, flat[i * 3:i * 3 + 3]))
-                                    for i, p in enumerate(skinned(mesh, rig))) / size, name))
+                                    for i, p in enumerate(skinned.points_of(mesh, rig))) / size, name))
         print('  {:7s} {} points, {} joints, up to {} on a point, normals {}, uvs {}, facing out {:.3f}: '
               '{:.5f} cm from Maya ({})'
               .format(mesh['name'], len(mesh['points']), len(set(mesh['influences'])), mesh['size'], mesh['normals'][1],
@@ -207,7 +219,7 @@ def refusals(folder, failed):
         cmds.skinCluster([joint], ball, tsb=True, multi=True)
     refused('two skins on a mesh', 'Ball has 2 skinClusters')
     cmds.delete(ball)
-    refused('a mesh without skin', 'no skinCluster', meshes=[cmds.polyCube(n='Bare')[0]])
+    refused('a mesh that nothing moves', 'no skinCluster', meshes=[cmds.polyCube(n='Bare')[0]])
     cmds.group(cmds.polyCube(n='Twin', ch=False)[0], n='Twins')
     cmds.polyCube(n='Twin', ch=False)
     cmds.skinCluster(['Head_Bnd'], '|Twin', tsb=True)

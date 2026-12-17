@@ -1,8 +1,11 @@
-"""Build the armature, control shapes, channels and skinned meshes of a rig."""
+"""Build the armature, control shapes, channels and meshes of a rig."""
+import glob
+import os
 import re
 from math import radians
 
 import bpy
+import numpy
 from mathutils import Matrix, Vector
 
 from mutant_usd import rig_stage
@@ -62,7 +65,7 @@ def _fill(obj, rig, content, stage):
     _bones(obj, rig)
     _channels(obj, rig)
     _controls(obj, rig)
-    _meshes(obj, stage)
+    _meshes(obj, rig, stage)
     bpy.context.view_layer.update()
     live.attach(obj, rig)
     live.sync(obj, force=True)
@@ -212,8 +215,12 @@ def _per_corner(source, what):
     return values if interpolation == 'faceVarying' else None
 
 
-def _meshes(obj, stage):
+def _meshes(obj, rig, stage):
     """Meshes skinned to the skeleton of the rig, in the same stage."""
+    if rig.shapes:
+        obj[live.SHAPES] = [0.0] * len(rig.shapes)
+        _keep_in_shots(obj, live.SHAPES)
+    made = {}
     for source in rig_stage.meshes(stage):
         faces, start = [], 0
         for count in source['counts']:
@@ -236,3 +243,65 @@ def _meshes(obj, stage):
                 groups[joint].add((n // source['size'],), weight, 'REPLACE')
         skin = body.modifiers.new('Skin', 'ARMATURE')
         skin.object, skin.use_deform_preserve_volume = obj, source['dual']
+        _shape_keys(obj, rig, body, source)
+        for look in source['materials']:
+            if look['name'] not in made:
+                made[look['name']] = _material(look)
+            mesh.materials.append(made[look['name']])
+        if source['faces']:
+            mesh.polygons.foreach_set('material_index', source['faces'])
+
+
+def _shape_keys(obj, rig, body, source):
+    """Blend shapes, each with a driver that reads its weight from the object of the rig."""
+    if not source['shapes']:
+        return
+    rest = numpy.array(source['points'], dtype=numpy.float32).reshape(-1, 3)
+    body.shape_key_add(name='Basis', from_mix=False)
+    for shape in source['shapes']:
+        key = body.shape_key_add(name=shape['name'], from_mix=False)
+        points = rest.copy()
+        points[numpy.array(shape['points'], dtype=int)] += numpy.array(shape['offsets'], dtype=numpy.float32).reshape(-1, 3)
+        key.data.foreach_set('co', points.ravel())
+        key.slider_min, key.slider_max = -10.0, 10.0        # Maya has no limits here
+        if shape['node'] not in rig.shapes:
+            continue
+        driver = key.driver_add('value').driver
+        driver.type = 'SUM'                                 # not an expression: those ask for permission to run
+        weight = driver.variables.new()
+        weight.targets[0].id = obj
+        weight.targets[0].data_path = '["{}"][{}]'.format(live.SHAPES, rig.shapes.index(shape['node']))
+
+
+def _material(look):
+    material = bpy.data.materials.new(look['name'])
+    material.use_nodes = True
+    tree, color = material.node_tree, (*look['color'], 1.0)
+    surface = next(n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    for name, value in (('Base Color', color), ('Metallic', look['metallic']), ('Roughness', look['roughness']), ('Alpha', look['opacity'])):
+        surface.inputs[name].default_value = value
+    material.diffuse_color, material.metallic, material.roughness = (*look['color'], look['opacity']), look['metallic'], look['roughness']
+    image = _image(look['texture']) if look['texture'] else None
+    if image:
+        picture = tree.nodes.new('ShaderNodeTexImage')
+        picture.image, picture.location = image, (surface.location.x - 300, surface.location.y)
+        tree.links.new(picture.outputs['Color'], surface.inputs['Base Color'])
+    return material
+
+
+def _image(path):
+    """An image, or one with many tiles: skin.<UDIM>.png. None, and a message, when it is not in this computer."""
+    tiles = sorted(glob.glob(glob.escape(path).replace('<UDIM>', '[0-9]' * 4)))
+    if not tiles:
+        print('Mutant USD: there is no image at ' + path)
+        return None
+    if '<UDIM>' not in path:
+        return bpy.data.images.load(path, check_existing=True)
+    image = bpy.data.images.load(tiles[0], check_existing=False)
+    start = path.index('<UDIM>')
+    image.source, image.filepath = 'TILED', path
+    for tile in tiles:
+        number = int(tile[start:start + 4])
+        if number not in {t.number for t in image.tiles}:
+            image.tiles.new(number)
+    return image

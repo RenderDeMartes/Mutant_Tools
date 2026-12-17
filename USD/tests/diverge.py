@@ -28,7 +28,7 @@ def main(folder, name, most=12, number=None):
     export_usd.load_pxr()
     rig = MutantRig.open('{}/{}.usd'.format(folder, name), fast=False)
     solver = rig.solver
-    names = [j['name'] for j in rig.joints] + [c for c, info in rig.controls.items() if not info.get('guide')]
+    names = check.names_of(rig)
     made = check.poses(rig.channels, check.size_of(rig))
     if number is None:
         size, found = check.size_of(rig), check.compare(rig, made, names)

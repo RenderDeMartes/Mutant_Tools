@@ -1,7 +1,8 @@
 """Pose a rig in Maya and compare it with the exported one.
 
 Every channel moves in at least one pose, next to many others. A rig passes when its joints and controls end up in
-the same place: a ten thousandth of its size, 0.02 cm in a person.
+the same place: a ten thousandth of its size, 0.02 cm in a person. The weights of the blend shapes are compared too, at
+the plugs that drive them.
 
 Maya looks for the bend of a two bone IK step by step and stops a few hundredths of a degree early, and a rig can make
 a lot more of that: the twist of a straight leg hangs from it. So the IK is compared by itself, with a tenth of a
@@ -18,6 +19,7 @@ from ..mutant_usd.host import MutantRig
 POSES = 16
 CLOSE = 1e-4                    # of the size of the rig
 BEND = math.radians(0.1)
+WEIGHT = 0.01                   # a whole blend shape counts as this part of the size of the rig
 NUDGES = (0.97, 0.94)
 
 
@@ -26,8 +28,10 @@ def size_of(rig):
     return max(1.0, max(max(p[i] for p in places) - min(p[i] for p in places) for i in range(3)))
 
 
-def poses(channels, size, count=POSES, seed=1):
-    """[{(node, attr): value}]: the first one at rest, then the channels dealt out over the others"""
+def poses(channels, size, count=POSES, seed=1, clock=None):
+    """[{(node, attr): value}]: the first one at rest, then the channels dealt out over the others
+
+    clock: the time node of a rig that moves by itself, every pose is at another time."""
     rng, seen = random.Random(seed), {}
     for control in sorted(channels):
         for attr, info in sorted(channels[control].items()):
@@ -39,6 +43,8 @@ def poses(channels, size, count=POSES, seed=1):
         value = amount(rng, *seen[plug], size=size)
         if value is not None:
             result[1 + i % count][plug] = value
+    for pose in result[1:] if clock else ():
+        pose[(clock, 'outTime')] = rng.uniform(0.0, 250.0)
     return result
 
 
@@ -94,13 +100,31 @@ def nearly(solve, there):
     return run
 
 
+def names_of(rig):
+    """Joints and controls to compare. The joint of a mesh without a skin is not in Maya, what it hangs from is."""
+    joints = [j['name'] if cmds.objExists(j['name']) else rig.graph[j['name']]['parent'] for j in rig.joints]
+    return list(dict.fromkeys(joints + [c for c, info in rig.controls.items() if not info.get('guide')]))
+
+
+def drivers_of(rig):
+    """{(node, attribute) in Maya: blend shape that it drives}"""
+    found = {}
+    for shape in rig.shapes:
+        node, attr = rig.graph[shape]['wires']['weight']
+        if not cmds.objExists(node):                    # an in-between: what goes into its curve
+            node, attr = rig.graph[node]['wires']['input']
+        found[(node, attr)] = shape
+    return found
+
+
 def compare(rig, made, names, progress=None):
     """[{node: how far it is from where Maya has it, as a part of the size of the rig}] per pose, without the close ones"""
     chains = [(op, op.fn) for op in rig.solver.ops if op.code == 'ik_rp']
     bent = {slot: plug for plug, slot in rig.solver.plugs.items() if plug[1].startswith('rotate')}
     bends = [bent[slot] for op, _ in chains for slot in op.outs]
     # the bends last: Maya gives an old rotate, and goes on with it, when nothing has asked for the place of the joint
-    plugs, recorded = reference.record(made, [(n, 'worldMatrix') for n in names] + bends, progress)
+    drivers = drivers_of(rig)
+    plugs, recorded = reference.record(made, [(n, 'worldMatrix') for n in names] + bends + list(drivers), progress)
     size, result = size_of(rig), []
     for pose, values in zip(made, recorded):
         rig.reset()
@@ -121,15 +145,18 @@ def compare(rig, made, names, progress=None):
                       max(abs(a - b) for a, b in zip(here[:12], there[:12])) / 10.0) / scale
             if not off <= CLOSE:                        # also when it is not a number
                 result[-1][node] = off
+        for (plug, shape), there in zip(drivers.items(), values[start:]):
+            off = abs(rig.solver.get(*plug) - there) * WEIGHT
+            if not off <= CLOSE:
+                result[-1][shape] = off
     return result
 
 
 def run(path, progress=None):
     """(nodes that are off [(how far in cm, node), furthest first], nodes that only flip in one exact pose)"""
     rig = MutantRig.open(path, fast=False)
-    names = [j['name'] for j in rig.joints] + [c for c, info in rig.controls.items() if not info.get('guide')]
-    size = size_of(rig)
-    made = poses(rig.channels, size)
+    names, size = names_of(rig), size_of(rig)
+    made = poses(rig.channels, size, clock=rig.clock)
     off, ties = look(rig, made, names, progress)
     if off and wake_ik():
         still, _ = look(rig, made, names, progress)

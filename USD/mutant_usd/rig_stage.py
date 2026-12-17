@@ -2,7 +2,9 @@
 
     /Biped                   SkelRoot
     /Biped/Skeleton          UsdSkel skeleton of the bind joints (any USD app can read this much)
-    /Biped/Geometry/<mesh>   the character: meshes skinned to that skeleton, also plain UsdSkel
+    /Biped/Geometry/<mesh>   the character: meshes skinned to that skeleton, also plain UsdSkel, with the blend shapes
+                             of each one under it. The weight of a shape is in its `mutant:node`, in the graph
+    /Biped/Materials/<name>  what the meshes look like, as UsdPreviewSurface
     /Biped/Controls/<ctrl>   control: curves to draw, and one `channels:` attribute per animator channel
                              (a guide, like the line to a pole vector, is one nobody can grab)
     /Biped/Graph/<node>      rig logic: one prim per node, `inputs:` values, connections as wires
@@ -14,6 +16,7 @@ without a plugin, the solver in this package gives the graph its behaviour.
 
 Values keep Maya's internal units: centimetres and radians.
 """
+import os
 import re
 
 VERSION = 1
@@ -68,7 +71,8 @@ def save(rig, path):
         _write_graph(stage.GetRootLayer(), graph, ids, graph_path)
     _write_skeleton(stage, rig['joints'], root_path, Vt, UsdSkel, Gf)
     if rig.get('meshes'):
-        _write_meshes(stage, rig['meshes'], root_path)
+        shapes = {name: graph_path.AppendChild(ids[name]) for name in rig.get('shapes') or ()}
+        write_meshes(stage, rig['meshes'], root_path, shapes, os.path.dirname(os.path.abspath(path)))
     # controls
     scope = UsdGeom.Scope.Define(stage, root_path.AppendChild('Controls')).GetPath()
     for name, info in rig['controls'].items():
@@ -115,13 +119,14 @@ def _write_skeleton(stage, joints, root_path, Vt, UsdSkel, Gf):
         worlds[j['name']] * worlds[j['parent']].GetInverse() if j['parent'] else worlds[j['name']] for j in joints]))
 
 
-def _write_meshes(stage, sources, root_path):
-    """Meshes in the format meshes() gives them back."""
+def write_meshes(stage, sources, root_path, shapes=None, folder=''):
+    """Meshes in the format meshes() gives them back. shapes: {node of a blend shape: its path}"""
     from pxr import Gf, Sdf, UsdGeom, UsdSkel, Vt
     skeleton = UsdSkel.Skeleton(stage.GetPrimAtPath(root_path.AppendChild('Skeleton')))
     place = {token.rpartition('/')[2]: i for i, token in enumerate(skeleton.GetJointsAttr().Get())}
     scope = UsdGeom.Scope.Define(stage, root_path.AppendChild('Geometry')).GetPath()
     ids = _identifiers([source['name'] for source in sources])
+    looks = _write_materials(stage, {m['name']: m for source in sources for m in source.get('materials') or ()}, root_path, folder)
     for source in sources:
         mesh = UsdGeom.Mesh.Define(stage, scope.AppendChild(ids[source['name']]))
         points = Vt.Vec3fArray([Gf.Vec3f(*p) for p in source['points']])
@@ -144,6 +149,78 @@ def _write_meshes(stage, sources, root_path):
         numbers = [place[joint] for joint in source['joints']]
         skin.CreateJointIndicesPrimvar(False, source['size']).Set(Vt.IntArray([numbers[i] for i in source['influences']]))
         skin.CreateJointWeightsPrimvar(False, source['size']).Set(Vt.FloatArray(source['weights']))
+        if source.get('shapes'):
+            _write_shapes(skin, source['shapes'], shapes or {})
+        if source.get('materials'):
+            _bind_materials(mesh, [looks[m['name']] for m in source['materials']], source['faces'])
+
+
+def _write_shapes(skin, targets, nodes):
+    from pxr import Gf, UsdSkel
+    path, names = skin.GetPath(), _identifiers([t['node'] for t in targets])
+    for target in targets:
+        shape = UsdSkel.BlendShape.Define(skin.GetPrim().GetStage(), path.AppendChild(names[target['node']]))
+        shape.CreatePointIndicesAttr(list(target['points']))
+        shape.CreateOffsetsAttr([Gf.Vec3f(*o) for o in target['offsets']])
+        shape.CreateNormalOffsetsAttr([Gf.Vec3f(*t) for t in target['turns']])
+        if target['node'] in nodes:
+            shape.GetPrim().CreateRelationship('mutant:node').SetTargets([nodes[target['node']]])
+    skin.CreateBlendShapesAttr([names[t['node']] for t in targets])
+    skin.CreateBlendShapeTargetsRel().SetTargets([path.AppendChild(names[t['node']]) for t in targets])
+
+
+def _write_materials(stage, sources, root_path, folder):
+    """{name: UsdShade material}"""
+    from pxr import Gf, Sdf, UsdGeom, UsdShade
+    types, made = Sdf.ValueTypeNames, {}
+    if sources:
+        scope = UsdGeom.Scope.Define(stage, root_path.AppendChild('Materials')).GetPath()
+    ids = _identifiers(sources)
+    for name, source in sources.items():
+        path = scope.AppendChild(ids[name])
+        made[name] = material = UsdShade.Material.Define(stage, path)
+        surface = UsdShade.Shader.Define(stage, path.AppendChild('Surface'))
+        surface.CreateIdAttr('UsdPreviewSurface')
+        for key in ('opacity', 'metallic', 'roughness'):
+            surface.CreateInput(key, types.Float).Set(source[key])
+        color = surface.CreateInput('diffuseColor', types.Color3f)
+        color.Set(Gf.Vec3f(*source['color']))
+        if source['texture']:
+            place = UsdShade.Shader.Define(stage, path.AppendChild('Place'))
+            place.CreateIdAttr('UsdPrimvarReader_float2')
+            place.CreateInput('varname', types.String).Set('st')
+            image = UsdShade.Shader.Define(stage, path.AppendChild('Image'))
+            image.CreateIdAttr('UsdUVTexture')
+            image.CreateInput('file', types.Asset).Set(_beside(source['texture'], folder))
+            image.CreateInput('sourceColorSpace', types.Token).Set('sRGB')
+            for axis in 'ST':
+                image.CreateInput('wrap' + axis, types.Token).Set('repeat')
+            image.CreateInput('st', types.Float2).ConnectToSource(place.CreateOutput('result', types.Float2))
+            color.ConnectToSource(image.CreateOutput('rgb', types.Float3))
+        material.CreateSurfaceOutput().ConnectToSource(surface.CreateOutput('surface', types.Token))
+    return made
+
+
+def _beside(texture, folder):
+    """An image next to the file, or under it, by its place from there: both can go to another computer"""
+    texture = os.path.abspath(texture)
+    if folder and os.path.normcase(texture).startswith(os.path.normcase(os.path.join(folder, ''))):
+        texture = './' + os.path.relpath(texture, folder)
+    return texture.replace(os.sep, '/')
+
+
+def _bind_materials(mesh, materials, faces):
+    from pxr import UsdGeom, UsdShade
+    used = sorted(set(faces))
+    if len(used) == 1:
+        UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(materials[used[0]])
+        return
+    for number in used:
+        part = UsdGeom.Subset.CreateUniqueGeomSubset(
+            mesh, materials[number].GetPrim().GetName(), UsdGeom.Tokens.face, [i for i, n in enumerate(faces) if n == number],
+            UsdShade.Tokens.materialBind)
+        UsdShade.MaterialBindingAPI.Apply(part.GetPrim()).Bind(materials[number])
+    UsdShade.MaterialBindingAPI(mesh).SetMaterialBindSubsetsFamilyType(UsdGeom.Tokens.partition)
 
 
 def _write_graph(layer, graph, ids, graph_path):
@@ -263,17 +340,23 @@ def load(path_or_stage):
         parent, _, name = token.rpartition('/')
         rig['joints'].append({'name': name, 'parent': parent.rpartition('/')[2] or None,
                               'bind': [v for row in bind for v in row]})
+    geometry = root.GetChild('Geometry')
+    rig['shapes'] = sorted({names[node] for mesh in (geometry.GetChildren() if geometry else ()) for shape in mesh.GetChildren()
+                            for node in shape.GetRelationship('mutant:node').GetTargets()})
     return rig
 
 
 def meshes(stage):
     """Every mesh skinned to the skeleton, in the space of the skeleton at bind pose.
 
-    [{name, points, counts, indices, normals, uvs, joints, size, influences, weights, dual}]; normals and uvs are
-    (values, interpolation) or None, every point has `size` influences (indices into joints), and dual says that it
-    was made for dual quaternion skinning."""
+    [{name, points, counts, indices, normals, uvs, joints, size, influences, weights, dual, materials, faces, shapes}]
+
+    normals and uvs are (values, interpolation) or None, every point has `size` influences (indices into joints), and
+    dual says that it was made for dual quaternion skinning. materials: [{name, color, opacity, metallic, roughness,
+    texture}], faces: which of them each face has. shapes: [{name, node, points, offsets, turns}], where node is the
+    one of the graph that has the weight, and offsets and turns are what it adds to these points and their normals."""
     from pxr import Gf, Usd, UsdGeom, UsdSkel
-    found = []
+    found, graph = [], stage.GetDefaultPrim().GetChild('Graph')
     for prim in Usd.PrimRange(stage.GetDefaultPrim()):
         if not prim.IsA(UsdGeom.Mesh) or not prim.HasAPI(UsdSkel.BindingAPI):
             continue
@@ -288,17 +371,74 @@ def meshes(stage):
             points = [Gf.Vec3f(place.Transform(Gf.Vec3d(p))) for p in points]
             turn = place.GetInverse().GetTranspose()
             normals = normals and [Gf.Vec3f(turn.TransformDir(Gf.Vec3d(n)).GetNormalized()) for n in normals]
+        else:
+            place = None
         uvs = UsdGeom.PrimvarsAPI(prim).GetPrimvar('st')
         uvs = (uvs.ComputeFlattened(), uvs.GetInterpolation()) if uvs and uvs.HasValue() else None
         joints = skin.GetJointsAttr().Get() or UsdSkel.Skeleton(
             stage.GetDefaultPrim().GetChild('Skeleton')).GetJointsAttr().Get()
+        materials, faces = _read_materials(prim, len(mesh.GetFaceVertexCountsAttr().Get()))
         found.append({
+            'materials': materials, 'faces': faces, 'shapes': _read_shapes(skin, place, graph),
             'name': prim.GetName(), 'points': points, 'counts': mesh.GetFaceVertexCountsAttr().Get(),
             'indices': mesh.GetFaceVertexIndicesAttr().Get(),
             'normals': (normals, mesh.GetNormalsInterpolation()) if normals else None, 'uvs': uvs,
             'joints': [j.rpartition('/')[2] for j in joints], 'size': influences.GetElementSize(),
             'influences': list(influences.Get()) * rows, 'weights': list(weights) * rows,
             'dual': skin.GetSkinningMethodAttr().Get() == UsdSkel.Tokens.dualQuaternion})
+    return found
+
+
+def _read_shapes(skin, place, graph):
+    from pxr import Gf, UsdSkel
+    found = []
+    for name, path in zip(skin.GetBlendShapesAttr().Get() or (), skin.GetBlendShapeTargetsRel().GetTargets()):
+        shape = UsdSkel.BlendShape(skin.GetPrim().GetStage().GetPrimAtPath(path))
+        offsets, turns = shape.GetOffsetsAttr().Get() or [], shape.GetNormalOffsetsAttr().Get()
+        points, node = shape.GetPointIndicesAttr().Get(), shape.GetPrim().GetRelationship('mutant:node').GetTargets()
+        if place is not None:
+            offsets = [Gf.Vec3f(place.TransformDir(Gf.Vec3d(o))) for o in offsets]
+        node = graph.GetStage().GetPrimAtPath(node[0]) if node else None
+        found.append({'name': name, 'node': (node.GetCustomDataByKey('name') or node.GetName()) if node else None,
+                      'points': range(len(offsets)) if points is None else points, 'offsets': offsets,
+                      'turns': turns or [Gf.Vec3f(0.0)] * len(offsets)})
+    return found
+
+
+def _read_materials(prim, count):
+    """([material], [which one each face has]), or ([], None)"""
+    from pxr import UsdGeom, UsdShade
+    made, faces, place = [], [-1] * count, {}
+    parts = UsdShade.MaterialBindingAPI(prim).GetMaterialBindSubsets()
+    for part, where in [(prim, range(count))] + [(p.GetPrim(), p.GetIndicesAttr().Get()) for p in parts]:
+        material = UsdShade.MaterialBindingAPI(part).ComputeBoundMaterial()[0]
+        if not material or (part != prim and not where):
+            continue
+        path = material.GetPath()
+        if path not in place:
+            place[path] = len(made)
+            made.append(_read_material(material))
+        for i in where:
+            faces[i] = place[path]
+    if not made:
+        return [], None
+    used = sorted(set(faces) - {-1})                    # every part can have its own, and then the one of the mesh is not seen
+    return [made[i] for i in used], [used.index(i) if i in used else 0 for i in faces]
+
+
+def _read_material(material):
+    found = {'name': material.GetPrim().GetName(), 'color': (0.5, 0.5, 0.5), 'opacity': 1.0, 'metallic': 0.0,
+             'roughness': 0.5, 'texture': ''}
+    surface = material.ComputeSurfaceSource()[0]
+    for key, name in (('color', 'diffuseColor'), ('opacity',) * 2, ('metallic',) * 2, ('roughness',) * 2):
+        plug = surface.GetInput(name) if surface else None
+        value = plug.Get() if plug else None
+        if value is not None:
+            found[key] = tuple(value) if key == 'color' else value
+        source = plug.GetConnectedSource() if plug and plug.HasConnectedSource() else None
+        image = source[0].GetPrim().GetAttribute('inputs:file').Get() if source and key == 'color' else None
+        if image:
+            found['texture'] = image.resolvedPath or image.path
     return found
 
 

@@ -58,6 +58,7 @@ INPUTS = {
     'animCurveUL': ['input'],
     'blendTwoAttr': ['attributesBlender'],
     'blendWeighted': [],
+    'combinationShape': ['combinationMethod'],
     'animBlendNodeAdditiveDA': ['inputA', 'inputB', 'weightA', 'weightB'],
     'angleBetween': xyz('vector1', 'vector2'),
     'axisAngleToQuat': ['inputAngle'] + xyz('inputAxis'),
@@ -100,19 +101,24 @@ INPUTS = {
     'curveInfo': ['inputCurve'],
     'pointOnCurveInfo': ['inputCurve', 'parameter', 'turnOnPercentage'],
     'follicle': ['inputSurface', 'inputWorldMatrix', 'parameterU', 'parameterV'],
+    'pointOnSurfaceInfo': ['inputSurface', 'parameterU', 'parameterV', 'turnOnPercentage'],
+    'closestPointOnSurface': ['inputSurface'] + xyz('inPosition'),
+    'time': ['outTime', 'framesPerSecond'],  # the clock of the scene, in frames: every host feeds it its own
     'wire': ['envelope', 'crossingEffect', 'tension', 'rotation'],
     'skinCluster': ['geomMatrix', 'envelope'],
     'blendShape': ['envelope'],
 }
 
 # Maya 2026 renamed some nodes: the old name makes the new one
-RENAMED = {'pointMatrixMultDL': 'pointMatrixMult', 'multDL': 'multDoubleLinear', 'addDL': 'addDoubleLinear'}
+RENAMED = {'pointMatrixMultDL': 'pointMatrixMult', 'multDL': 'multDoubleLinear', 'addDL': 'addDoubleLinear',
+           'timeToUnitConversion': 'unitConversion'}        # the exporter turns its factor from ticks into frames
 
 # array inputs: array attribute -> leaves of each element ('' = the element itself)
 ARRAYS = {
     'plusMinusAverage': {'input1D': [''], 'input3D': ['input3Dx', 'input3Dy', 'input3Dz']},
     'blendTwoAttr': {'input': ['']},
     'blendWeighted': {'input': [''], 'weight': ['']},
+    'combinationShape': {'inputWeight': ['']},
     'multMatrix': {'matrixIn': ['']},
     'wtAddMatrix': {'wtMatrix': ['matrixIn', 'weightIn']},
     'blendMatrix': {'target': ['targetMatrix', 'useMatrix', 'weight', 'translateWeight', 'rotateWeight',
