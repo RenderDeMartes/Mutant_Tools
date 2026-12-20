@@ -25,6 +25,8 @@ KNOWN_INPUTS = re.compile(r'(inputGeometry|inputGeomTarget|originalGeometry\[\]|
 TICKS = 6000.0                  # in a second: what Maya counts time in
 COMMON = {'time1'}              # what things that have nothing to do with each other share
 IDENTITY = [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0]
+CONVERT = ('. In a copy of the scene, convert.run() of this folder turns poseInterpolator, deltaMush, uvPin on a mesh '
+           'and the twist of wire locators into plain Maya nodes')
 
 
 def short(node):
@@ -755,10 +757,11 @@ def _read_rig(name, joints, controls, meshes):
         made = blocks.makers()
         raise RuntimeError('Only Maya knows these nodes, so this rig cannot leave it. ' + '. '.join(
             '{}: {}'.format(kind, blocks.named(nodes, made))
-            for kind, nodes in sorted(reader.missing.items())))
+            for kind, nodes in sorted(reader.missing.items())) + CONVERT)
     ignored = sorted(d for d in reader.dropped if not KNOWN_INPUTS.search(d))
     if ignored:
-        cmds.warning('these connections have no effect outside Maya: ' + ', '.join(ignored))
+        cmds.warning('these connections are left out of the file, the check says if that matters: ' + ', '.join(ignored)
+                     + (CONVERT if any('wireLocatorTwist' in i for i in ignored) else ''))
     meshes = without(meshes, reader.refused)
     rig = {'name': name, 'graph': graph, 'channels': reader.channels(controls), 'controls': controls_of(controls),
            'joints': skeleton_of(joints, add_carriers(graph, joints, meshes)), 'shapes': add_shapes(graph, meshes),
