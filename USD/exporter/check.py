@@ -63,7 +63,7 @@ def amount(rng, attr, info, size):
         reach = 0.01 * size
     elif kind == 'angle':
         reach = 0.5
-    elif attr.startswith(('scale', 'start_scale', 'end_scale')):
+    elif attr.lower().startswith(('scale', 'start_scale', 'end_scale')):       # a Scale of -10000 to 10000 too
         return default * rng.uniform(0.85, 1.2)
     elif low is not None and high is not None:
         part = 0.4 if high - low > 20.0 else 1.0        # curls go from -100 to 100
