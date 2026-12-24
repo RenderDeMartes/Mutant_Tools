@@ -100,6 +100,17 @@ Check a skin in poses, not at rest: `sd.report` for sums and influences per poin
 - If the mouth is modelled open, find the rest value that closes it and tell the animator.
 - Closed tails and fins that touch the body: weight by shell or with `field`, distance grabs the body.
 
+### Shapes from a better head
+
+When a second head with the same points has better looks (a generated face, a sculpt), `shape_steal` bakes the difference
+into the rig as correctives. The controls stay, the joints keep doing the big move, the shape adds what they miss.
+
+- One shape per control direction, full at the value where the joints match the look best (`closest_pose`).
+- Two looks that share a region need a pair shape (`both`), or the same skin is pushed twice.
+- Leave out what has something lying on it that only follows joints, a beard on a chin: `mask=1 - jaw_share(...)`.
+- Locked normals hide the new folds: `free_normals`.
+- Compare the posed rig with the other head by eye, then after a rebuild and through an FBX.
+
 ## 7. Checks after every rebuild
 
 ```python

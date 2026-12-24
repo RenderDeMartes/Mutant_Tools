@@ -216,6 +216,7 @@ Scripts for finishing a rig, run them with `run_in_maya.py` or import them in Ma
 |---|---|
 | `block_upgrade.py` | Compares the scene's blocks with a guide template, moves them to its versions and keeps the artist's settings |
 | `rig_sweep.py` | Checks after a rebuild: what a control leaves behind or moves twice, dead controls, space switches that jump |
+| `shape_steal.py` | Bakes face shapes from another head (same points) onto a rig as correctives, driven by the face controls it already has |
 | `skin_diffuse.py` | Weights as smooth fields over the mesh: layered clothes, bent tails, faces |
 | `cloth_push.py`, `cloth_fit.py` | Skirts, aprons, belt props, hair and beards that get out of the way ([CLOTH_PUSH.md](CLOTH_PUSH.md)) |
 
