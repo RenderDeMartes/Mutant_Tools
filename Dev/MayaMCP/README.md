@@ -210,6 +210,22 @@ bind pose), `controls_visible`; `rig_check.pole_vector_report` (the pole a PV
 control really drives, its offset, and a drag test for flips). The math in
 `fit_math.py` has no Maya imports: `python -m unittest Tests/test_maya_mcp_fit_math.py`.
 
+Scripts for finishing a rig, run them with `run_in_maya.py` or import them in Maya:
+
+| Script | What it does |
+|---|---|
+| `block_upgrade.py` | Compares the scene's blocks with a guide template, moves them to its versions and keeps the artist's settings |
+| `rig_sweep.py` | Checks after a rebuild: what a control leaves behind or moves twice, dead controls, space switches that jump |
+| `ctrl_sheet.py` | A picture of every control in its worst pose with pivot, axes and stretch, a table, and what got worse between two versions |
+| `ctrl_show.py` | Finds control curves the mesh hides and brings them outside on a stick, so none has to be drawn on top |
+| `shape_steal.py` | Bakes face shapes from another head (same points) onto a rig as correctives, driven by the face controls it already has, or a shape that fixes a bend, driven by where a limb points |
+| `skin_diffuse.py` | Weights as smooth fields over the mesh: layered clothes, bent tails, faces |
+| `mush_maps.py` | Delta mush with weights painted from poses, saved in a file so a rebuild puts it back |
+| `ribbon_ride.py` | A ribbon (a strap) that rides the skin of the mesh under it, with its controls on top |
+| `cloth_push.py`, `cloth_fit.py` | Skirts, aprons, belt props, hair and beards that get out of the way ([CLOTH_PUSH.md](CLOTH_PUSH.md)) |
+| `look_switch.py` | A light viewport look and a full render look with one switch on a control; repairs maps the viewport scrambles and upside-down normal maps |
+| `vanilla_nodes.py` | Swaps nodes of Maya's bundled plugins and Arnold's standard surface for core nodes, so the file opens without any plugin |
+
 Mutant behaviours these tools work around, worth knowing when scripting:
 
 - A guide name with the digit 1 loses every 1 when the build duplicates it
@@ -256,7 +272,9 @@ python Dev/MayaMCP/run_in_maya.py script.py --port 7501
 (calibrated snapshots, mesh shell / tube-centre analysis, constrained
 limb and hand solvers). Workflow and rules: [GUIDE_FITTING.md](GUIDE_FITTING.md).
 Quadruped guide placement, blocks and controllers (from two finished hoofed
-rigs): [QUADRUPED_RIGS.md](QUADRUPED_RIGS.md).
+rigs): [QUADRUPED_RIGS.md](QUADRUPED_RIGS.md). Taking an older or half-built rig
+to a finished one, with the order of work, skin recipes, checks and traps:
+[RIG_FINISHING.md](RIG_FINISHING.md).
 
 ## Changing the port range
 
