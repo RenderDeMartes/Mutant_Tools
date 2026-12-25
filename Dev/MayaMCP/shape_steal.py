@@ -11,6 +11,7 @@ A look fires from a *drive*:
     push('L_Nostril_Ctrl.ty', 1.1)                    full when that channel reaches 1.1
     fan('L_Mouth_Ctrl.tx', 'L_Mouth_Ctrl.ty', {...})  several looks around one control, by direction
     both('L_Smile', 'L_Sneer')                        only when both are on: takes back what they do twice
+    aim([['L_Hip', 'L_Knee']], 'Pelvis', d, keys)     by where a limb points, IK or FK: for shapes that fix a bend
 
 build() only needs Maya, so the file can travel with a rig next to its data.
 """
@@ -23,7 +24,7 @@ except ImportError:         # build() and remove() work without it
     np = None
 
 SMALL = 5e-4                # world units: moves under this are not kept
-UTILITY = ('vectorProduct', 'condition', 'clamp', 'multiplyDivide')
+UTILITY = ('vectorProduct', 'condition', 'clamp', 'multiplyDivide', 'multMatrix', 'plusMinusAverage', 'animCurveUU')
 
 
 # ------------------------------------------------------------------------------------------------- drives (no Maya)
@@ -36,6 +37,17 @@ def push(plug, full):
 def both(*names):
     """the product of other looks: for what two looks do twice when they are on together"""
     return dict(both=list(names))
+
+
+def aim(pairs, space, direction, keys):
+    """by where a limb points, so IK and FK give the same.
+
+    pairs: [[joint, child], ...], each one read as a direction in the space of a joint that carries the body.
+    direction: 3 numbers per pair, in the world with the rig at rest. The reading is the sum of the dot products.
+    keys: [[reading, amount], ...]. cloth_push.fit_push finds direction and keys from examples.
+    """
+    return dict(aim=[list(p) for p in pairs], space=space, direction=[float(x) for x in direction],
+                keys=[[float(a), float(b)] for a, b in keys])
 
 
 def fan(plug_x, plug_y, poles, reach=90.):
@@ -323,7 +335,8 @@ def _add(node, mesh, index, name):
     """one more empty target, made the usual way so the Shape Editor shows it"""
     from maya import cmds
     copy = cmds.createNode('transform', n=name, ss=True)
-    shape = cmds.createNode('mesh', n=name + 'Shape', p=copy, ss=True)      # one shape only, with two Maya drops the name
+    # one shape only, with two Maya drops the name
+    shape = cmds.createNode('mesh', n=name + 'Shape', p=copy, ss=True)
     source = original(mesh) + '.outMesh'
     cmds.connectAttr(source, shape + '.inMesh')
     cmds.polyEvaluate(shape, v=True)
@@ -398,6 +411,71 @@ def build(spec):
             cmds.setAttr(holder + '.' + attr, value)
         return holder + '.' + attr
 
+    def planes_of(n, drive):
+        planes = drive['planes']
+        vp = make('vectorProduct', n + '_VP', operation=3)
+        for p, a in zip(drive['plugs'], 'XYZ'):
+            cmds.connectAttr(p, vp + '.input1' + a)
+        col = [(list(p) + [0, 0, 0])[:3] for p in planes] + [[0, 0, 0]] * (3 - len(planes))
+        cmds.setAttr(vp + '.matrix', col[0][0], col[1][0], col[2][0], 0, col[0][1], col[1][1], col[2][1], 0,
+                     col[0][2], col[1][2], col[2][2], 0, 0, 0, 0, 1, type='matrix')
+        plug = vp + '.outputX'
+        for a in 'YZ'[:len(planes) - 1]:            # the smallest of the planes
+            low = make('condition', '{}_Min{}_CN'.format(n, a), operation=4)
+            for end in ('firstTerm', 'colorIfTrueR'):
+                cmds.connectAttr(plug, low + '.' + end)
+            for end in ('secondTerm', 'colorIfFalseR'):
+                cmds.connectAttr(vp + '.output' + a, low + '.' + end)
+            plug = low + '.outColorR'
+        clamp = make('clamp', n + '_CL', maxR=1)
+        cmds.connectAttr(plug, clamp + '.inputR')
+        return clamp + '.outputR'
+
+    seen = {}
+
+    def once(key, maker):
+        if key not in seen:
+            seen[key] = maker()
+        return seen[key]
+
+    def place(joint, space):
+        """position of a joint in the space of another one"""
+        mm = make('multMatrix', joint + '_MM')
+        cmds.connectAttr(joint + '.worldMatrix[0]', mm + '.matrixIn[0]')
+        cmds.connectAttr(space + '.worldInverseMatrix[0]', mm + '.matrixIn[1]')
+        vp = make('vectorProduct', joint + '_Place_VP', operation=4)
+        cmds.connectAttr(mm + '.matrixSum', vp + '.matrix')
+        return vp + '.output'
+
+    def toward(a, b, space):
+        """the direction from one joint to another in that space"""
+        pma = make('plusMinusAverage', a + '_PMA', operation=2)
+        cmds.connectAttr(once((b, space), lambda: place(b, space)), pma + '.input3D[0]')
+        cmds.connectAttr(once((a, space), lambda: place(a, space)), pma + '.input3D[1]')
+        vp = make('vectorProduct', a + '_Aim_VP', operation=0, normalizeOutput=1)
+        cmds.connectAttr(pma + '.output3D', vp + '.input1')
+        return vp + '.output'
+
+    def pointing(n, drive):
+        space = drive['space']
+        m = cmds.getAttr(space + '.worldMatrix[0]')
+        rows = []
+        for r in (m[0:3], m[4:7], m[8:11]):
+            size = math.sqrt(sum(x * x for x in r)) or 1.
+            rows.append([x / size for x in r])
+        total = make('plusMinusAverage', n + '_Read_PMA')
+        for i, (a, b) in enumerate(drive['aim']):
+            d = drive['direction'][i * 3:i * 3 + 3]
+            dot = make('vectorProduct', '{}_Dot{}_VP'.format(n, i), operation=1,
+                       input2=tuple(sum(x * y for x, y in zip(d, r)) for r in rows))
+            cmds.connectAttr(once((a, b, space), lambda: toward(a, b, space)), dot + '.input1')
+            cmds.connectAttr(dot + '.outputX', '{}.input1D[{}]'.format(total, i))
+        curve = make('animCurveUU', n + '_Keys')
+        for x, y in drive['keys']:
+            cmds.setKeyframe(curve, float=x, value=y, inTangentType='linear', outTangentType='linear')
+        cmds.connectAttr(total + '.output1D', curve + '.input')
+        return curve + '.output'
+
     holder = spec['holder']
     if not cmds.objExists(holder):
         holder = cmds.createNode('transform', n=holder, ss=True)
@@ -422,23 +500,7 @@ def build(spec):
                 cmds.connectAttr(plugs[other], md + '.input2X')
                 plug = md + '.outputX'
         else:
-            planes = drive['planes']
-            vp = make('vectorProduct', n + '_VP', operation=3)
-            for p, a in zip(drive['plugs'], 'XYZ'):
-                cmds.connectAttr(p, vp + '.input1' + a)
-            col = [(list(p) + [0, 0, 0])[:3] for p in planes] + [[0, 0, 0]] * (3 - len(planes))
-            cmds.setAttr(vp + '.matrix', col[0][0], col[1][0], col[2][0], 0, col[0][1], col[1][1], col[2][1], 0,
-                         col[0][2], col[1][2], col[2][2], 0, 0, 0, 0, 1, type='matrix')
-            plug = vp + '.outputX'
-            for a in 'YZ'[:len(planes) - 1]:            # the smallest of the planes
-                low = make('condition', '{}_Min{}_CN'.format(n, a), operation=4)
-                for end in ('firstTerm', 'colorIfTrueR'):
-                    cmds.connectAttr(plug, low + '.' + end)
-                for end in ('secondTerm', 'colorIfFalseR'):
-                    cmds.connectAttr(vp + '.output' + a, low + '.' + end)
-                plug = low + '.outColorR'
-            clamp = make('clamp', n + '_CL', maxR=1)
-            cmds.connectAttr(plug, clamp + '.inputR')
+            plug = pointing(n, drive) if 'aim' in drive else planes_of(n, drive)
             group = n[2:] if n[:2] in ('L_', 'R_') else n
             if group not in gains:
                 amount = slider(holder, group, amounts.get(group, 1.))
@@ -449,7 +511,7 @@ def build(spec):
                     amount = md + '.outputX'
                 gains[group] = amount
             md = make('multiplyDivide', n + '_MD')
-            cmds.connectAttr(clamp + '.outputR', md + '.input1X')
+            cmds.connectAttr(plug, md + '.input1X')
             cmds.connectAttr(gains[group], md + '.input2X')
             plug = md + '.outputX'
         plugs[n] = plug
