@@ -132,7 +132,13 @@ mm.build_file('C:/rig/mush.json', scale='Rig_Scale_DM.outputScale')     # in a C
 - Build them where they lie. A creature on its side has its own up and front: put the guides in its own plane. World X
   mirroring does not fit it, so place left and right of its face by hand, or mirror in its plane.
 - A simple face is enough: jaw, upper jaw, one control for each lip and each corner, eyes. Corners follow half of the
-  jaw. Lips ride on the jaw or the head and only add a little.
+  jaw. Lips ride on the jaw or the head and only add a little. A lip control moves the lip, not the gum and the teeth.
+- Eyes: one control for the eye with its socket, and one inside it that turns only the ball. Both turn about the middle
+  of the centre edge, not of the bounding box: `eye_pivot.find('head_geo', near='L_Eye_Guide')`.
+- Where a lip lies close to the socket, the outer side of the lip follows the eye by a half or more. If only the
+  socket moves, the strip between them folds and the ball comes through.
+- A control follows its part: one axis along the fin or the tail, one across it. A fin whose control stands in world
+  axes swings in a direction nobody expects.
 - If the mouth is modelled open, find the rest value that closes it and tell the animator.
 - Closed tails and fins that touch the body: weight by shell or with `field`, distance grabs the body.
 
@@ -207,6 +213,18 @@ python Dev/MayaMCP/ctrl_sheet.py compare C:/temp/before C:/temp/now
 
 **For the animator, in the notes of the rig**: where the cloth attributes are, what full blink is (upper and lower lid
 controls), what each space is called, what is known not to work.
+
+### Cracks, folds and what comes through
+
+```python
+from Mutant_Tools.Dev.MayaMCP import skin_check as sc, eye_pivot
+eye = eye_pivot.find('head_geo', near='L_Eye_Ctrl')
+sc.check('head_geo', sc.ways('L_Eye_Ctrl'), inside=eye['points'])
+```
+
+- It looks from all sides, also into an open mouth: an eyeball pushed down can come out of the palate, and from the
+  front everything seems fine.
+- Run it on eyes, lids and lips after every change of weights, and put the pose on to look at what it reports.
 
 ## 8. Controls that can be seen
 

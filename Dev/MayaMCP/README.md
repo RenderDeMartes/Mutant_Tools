@@ -218,6 +218,8 @@ Scripts for finishing a rig, run them with `run_in_maya.py` or import them in Ma
 | `rig_sweep.py` | Checks after a rebuild: what a control leaves behind or moves twice, dead controls, space switches that jump |
 | `ctrl_sheet.py` | A picture of every control in its worst pose with pivot, axes and stretch, a table, and what got worse between two versions |
 | `ctrl_show.py` | Finds control curves the mesh hides and brings them outside on a stick, so none has to be drawn on top |
+| `eye_pivot.py` | Where an eyeball turns: finds its centre edge and the middle of it, moves the guide there, says how far other pivots are off |
+| `skin_check.py` | Poses controls and looks from all sides for cracks, folds, and an eyeball, teeth or body that comes through the skin |
 | `shape_steal.py` | Bakes face shapes from another head (same points) onto a rig as correctives, driven by the face controls it already has, or a shape that fixes a bend, driven by where a limb points |
 | `skin_diffuse.py` | Weights as smooth fields over the mesh: layered clothes, bent tails, faces |
 | `mush_maps.py` | Delta mush with weights painted from poses, saved in a file so a rebuild puts it back |
